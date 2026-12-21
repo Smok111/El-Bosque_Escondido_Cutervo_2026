@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <radialGradient id="bgSand" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#362417" />
+      <stop offset="55%" stop-color="#141211" />
+      <stop offset="100%" stop-color="#09090b" />
+    </radialGradient>
+    <linearGradient id="tableSand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2c1d14" />
+      <stop offset="100%" stop-color="#140d09" />
+    </linearGradient>
+    <linearGradient id="plateGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#27272a" />
+      <stop offset="100%" stop-color="#18181b" />
+    </linearGradient>
+    <linearGradient id="bunTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="55%" stop-color="#d97706" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <filter id="shadowSand" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" />
+    </filter>
+  </defs>
+
+  <rect width="800" height="600" fill="url(#bgSand)" />
+  <circle cx="170" cy="110" r="60" fill="#f59e0b" opacity="0.11" />
+  <circle cx="660" cy="130" r="50" fill="#fbbf24" opacity="0.09" />
+
+  <path d="M0 420 L800 420 L800 600 L0 600 Z" fill="url(#tableSand)" />
+  <line x1="0" y1="420" x2="800" y2="420" stroke="#5c3d28" stroke-width="2" opacity="0.6" />
+
+  <!-- Plato oscuro artesanal -->
+  <ellipse cx="385" cy="442" rx="235" ry="62" fill="#000" opacity="0.65" filter="url(#shadowSand)" />
+  <ellipse cx="385" cy="422" rx="228" ry="54" fill="url(#plateGrad)" stroke="#52525b" stroke-width="2" />
+  <ellipse cx="385" cy="422" rx="185" ry="40" fill="#09090b" opacity="0.55" />
+
+  <!-- Sándwich gourmet -->
+  <g transform="translate(215, 225)">
+    <!-- Pan inferior -->
+    <rect x="20" y="160" width="300" height="32" rx="16" fill="#b45309" />
+    <!-- Lechuga crespa -->
+    <path d="M14 156 Q45 138 76 156 T138 156 T200 156 T262 156 T326 156 L318 168 L22 168 Z" fill="#22c55e" />
+    <!-- Queso fundido / relleno -->
+    <path d="M26 142 L314 142 L292 162 L245 148 L175 162 L95 148 L48 160 Z" fill="#facc15" />
+    <!-- Carne / Pollo / Chicharrón dorado -->
+    <rect x="26" y="106" width="288" height="38" rx="14" fill="#92400e" stroke="#78350f" stroke-width="2" />
+    <!-- Tomate fresco -->
+    <rect x="38" y="92" width="122" height="16" rx="8" fill="#ef4444" />
+    <rect x="176" y="92" width="126" height="16" rx="8" fill="#dc2626" />
+    <!-- Pan superior dorado -->
+    <path d="M20 92 C20 26 95 6 170 6 C245 6 320 26 320 92 Z" fill="url(#bunTop)" />
+    <!-- Ajonjolí -->
+    <ellipse cx="115" cy="44" rx="5" ry="2.5" transform="rotate(-15 115 44)" fill="#fef3c7" opacity="0.85" />
+    <ellipse cx="155" cy="32" rx="5" ry="2.5" transform="rotate(10 155 32)" fill="#fef3c7" opacity="0.85" />
+    <ellipse cx="198" cy="40" rx="5" ry="2.5" transform="rotate(20 198 40)" fill="#fef3c7" opacity="0.85" />
+    <ellipse cx="236" cy="54" rx="5" ry="2.5" transform="rotate(-10 236 54)" fill="#fef3c7" opacity="0.85" />
+    <ellipse cx="142" cy="58" rx="5" ry="2.5" transform="rotate(15 142 58)" fill="#fef3c7" opacity="0.85" />
+  </g>
+
+  <!-- Taza de café caliente al costado -->
+  <g transform="translate(565, 315)">
+    <ellipse cx="55" cy="112" rx="64" ry="15" fill="#27272a" stroke="#52525b" stroke-width="2" />
+    <path d="M12 22 L98 22 L88 102 C86 110 78 114 55 114 C32 114 24 110 22 102 Z" fill="#f4f4f5" />
+    <path d="M96 34 C122 34 122 76 92 78" fill="none" stroke="#e4e4e7" stroke-width="9" stroke-linecap="round" />
+    <ellipse cx="55" cy="24" rx="40" ry="8" fill="#451a03" />
+    <path d="M40 8 Q34 -8 44 -20" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.35" />
+    <path d="M62 6 Q68 -10 58 -24" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.35" />
+  </g>
+</svg>

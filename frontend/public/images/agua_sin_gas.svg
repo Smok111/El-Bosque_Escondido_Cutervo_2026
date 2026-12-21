@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#1b2a3a" />
+      <stop offset="55%" stop-color="#111318" />
+      <stop offset="100%" stop-color="#09090b" />
+    </radialGradient>
+    <linearGradient id="tableGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2c1d14" />
+      <stop offset="100%" stop-color="#140d09" />
+    </linearGradient>
+    <linearGradient id="bottleGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.55" />
+      <stop offset="28%" stop-color="#e0f2fe" stop-opacity="0.82" />
+      <stop offset="65%" stop-color="#38bdf8" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.6" />
+    </linearGradient>
+    <linearGradient id="waterFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.52" />
+    </linearGradient>
+    <linearGradient id="capGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="50%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0369a1" />
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="10" />
+    </filter>
+  </defs>
+
+  <!-- Fondo restaurante cálido oscuro -->
+  <rect width="800" height="600" fill="url(#bgGlow)" />
+  <circle cx="150" cy="120" r="46" fill="#f59e0b" opacity="0.10" />
+  <circle cx="660" cy="100" r="62" fill="#f59e0b" opacity="0.08" />
+  <circle cx="570" cy="175" r="28" fill="#38bdf8" opacity="0.10" />
+
+  <!-- Mesa de madera oscura -->
+  <path d="M0 430 L800 430 L800 600 L0 600 Z" fill="url(#tableGrad)" />
+  <line x1="0" y1="430" x2="800" y2="430" stroke="#5c3d28" stroke-width="2" opacity="0.6" />
+
+  <!-- Sombras en la mesa -->
+  <ellipse cx="330" cy="492" rx="75" ry="18" fill="#000000" opacity="0.55" filter="url(#softShadow)" />
+  <ellipse cx="485" cy="500" rx="58" ry="14" fill="#000000" opacity="0.55" filter="url(#softShadow)" />
+
+  <!-- Botella de agua mineral sin gas -->
+  <g transform="translate(255, 88)">
+    <!-- Tapa azul -->
+    <rect x="52" y="0" width="46" height="24" rx="5" fill="url(#capGrad)" />
+    <rect x="49" y="20" width="52" height="7" rx="3" fill="#0ea5e9" />
+    <!-- Cuello y hombros -->
+    <path d="M55 27 L95 27 L99 68 C118 84 128 104 128 134 L128 386 C128 400 116 408 100 408 L50 408 C34 408 22 400 22 386 L22 134 C22 104 32 84 51 68 Z" fill="url(#bottleGrad)" stroke="#bae6fd" stroke-width="2" stroke-opacity="0.65" />
+    <!-- Nivel de agua -->
+    <path d="M26 125 C50 130 100 120 124 125 L124 384 C124 396 113 403 98 403 L52 403 C37 403 26 396 26 384 Z" fill="url(#waterFill)" />
+    <!-- Etiqueta limpia celeste/blanca -->
+    <rect x="23" y="200" width="104" height="92" rx="6" fill="#0c4a6e" fill-opacity="0.88" stroke="#7dd3fc" stroke-width="1.5" stroke-opacity="0.7" />
+    <path d="M23 236 Q52 224 75 236 T127 236 L127 262 Q98 274 75 262 T23 262 Z" fill="#38bdf8" fill-opacity="0.45" />
+    <circle cx="75" cy="246" r="14" fill="#e0f2fe" fill-opacity="0.9" />
+    <path d="M75 236 C81 244 82 252 75 255 C68 252 69 244 75 236 Z" fill="#0284c7" />
+    <!-- Reflejos de vidrio/plástico y gotas de condensación -->
+    <rect x="36" y="110" width="10" height="270" rx="5" fill="#ffffff" opacity="0.32" />
+    <circle cx="48" cy="158" r="2.5" fill="#ffffff" opacity="0.7" />
+    <circle cx="106" cy="175" r="3" fill="#ffffff" opacity="0.6" />
+    <circle cx="98" cy="330" r="2.5" fill="#ffffff" opacity="0.6" />
+    <circle cx="52" cy="352" r="3" fill="#ffffff" opacity="0.65" />
+  </g>
+
+  <!-- Vaso de cristal con agua fría y cubos de hielo -->
+  <g transform="translate(432, 315)">
+    <path d="M8 0 L98 0 L88 175 C87 183 80 188 72 188 L34 188 C26 188 19 183 18 175 Z" fill="#e0f2fe" fill-opacity="0.20" stroke="#bae6fd" stroke-width="2.5" stroke-opacity="0.75" />
+    <!-- Agua en el vaso -->
+    <path d="M12 45 Q53 52 94 45 L86 172 C85 178 80 182 72 182 L34 182 C26 182 21 178 20 172 Z" fill="url(#waterFill)" />
+    <!-- Cubos de hielo -->
+    <rect x="26" y="52" width="26" height="26" rx="5" transform="rotate(-12 39 65)" fill="#e0f2fe" fill-opacity="0.65" stroke="#ffffff" stroke-opacity="0.7" />
+    <rect x="52" y="60" width="25" height="25" rx="5" transform="rotate(14 64 72)" fill="#bae6fd" fill-opacity="0.6" stroke="#ffffff" stroke-opacity="0.65" />
+    <rect x="36" y="88" width="24" height="24" rx="5" transform="rotate(6 48 100)" fill="#e0f2fe" fill-opacity="0.5" stroke="#ffffff" stroke-opacity="0.55" />
+    <!-- Reflejo del vaso -->
+    <rect x="18" y="14" width="7" height="156" rx="3.5" fill="#ffffff" opacity="0.32" />
+  </g>
+</svg>

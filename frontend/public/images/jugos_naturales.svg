@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <radialGradient id="bgJugo" cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#3a2312" />
+      <stop offset="55%" stop-color="#151210" />
+      <stop offset="100%" stop-color="#09090b" />
+    </radialGradient>
+    <linearGradient id="tableJugo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2e1e14" />
+      <stop offset="100%" stop-color="#140d09" />
+    </linearGradient>
+    <linearGradient id="papayaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fb923c" />
+      <stop offset="100%" stop-color="#ea580c" />
+    </linearGradient>
+    <linearGradient id="fresaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fb7185" />
+      <stop offset="100%" stop-color="#e11d48" />
+    </linearGradient>
+    <linearGradient id="pinaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#eab308" />
+    </linearGradient>
+    <filter id="shadowJugo" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="10" />
+    </filter>
+  </defs>
+
+  <rect width="800" height="600" fill="url(#bgJugo)" />
+  <circle cx="150" cy="110" r="55" fill="#f97316" opacity="0.12" />
+  <circle cx="650" cy="130" r="65" fill="#facc15" opacity="0.10" />
+
+  <path d="M0 435 L800 435 L800 600 L0 600 Z" fill="url(#tableJugo)" />
+  <line x1="0" y1="435" x2="800" y2="435" stroke="#5c3d28" stroke-width="2" opacity="0.6" />
+
+  <ellipse cx="255" cy="495" rx="68" ry="15" fill="#000" opacity="0.55" filter="url(#shadowJugo)" />
+  <ellipse cx="405" cy="505" rx="74" ry="16" fill="#000" opacity="0.55" filter="url(#shadowJugo)" />
+  <ellipse cx="555" cy="495" rx="68" ry="15" fill="#000" opacity="0.55" filter="url(#shadowJugo)" />
+
+  <!-- Vaso Piña / Naranja (izquierda) -->
+  <g transform="translate(198, 225)">
+    <path d="M10 0 L104 0 L92 252 C91 260 85 266 76 266 L38 266 C29 266 23 260 22 252 Z" fill="#ffffff" fill-opacity="0.12" stroke="#fde047" stroke-opacity="0.45" stroke-width="2" />
+    <path d="M15 44 Q57 52 99 44 L89 248 C88 255 83 260 76 260 L38 260 C31 260 26 255 25 248 Z" fill="url(#pinaGrad)" opacity="0.92" />
+    <ellipse cx="57" cy="44" rx="42" ry="7" fill="#fef08a" opacity="0.85" />
+    <rect x="24" y="18" width="7" height="220" rx="3.5" fill="#ffffff" opacity="0.28" />
+    <circle cx="96" cy="8" r="26" fill="#facc15" stroke="#fef08a" stroke-width="3" />
+  </g>
+
+  <!-- Vaso Fresa / Surtido (derecha) -->
+  <g transform="translate(498, 225)">
+    <path d="M10 0 L104 0 L92 252 C91 260 85 266 76 266 L38 266 C29 266 23 260 22 252 Z" fill="#ffffff" fill-opacity="0.12" stroke="#fda4af" stroke-opacity="0.45" stroke-width="2" />
+    <path d="M15 48 Q57 56 99 48 L89 248 C88 255 83 260 76 260 L38 260 C31 260 26 255 25 248 Z" fill="url(#fresaGrad)" opacity="0.92" />
+    <ellipse cx="57" cy="48" rx="42" ry="7" fill="#fecdd3" opacity="0.82" />
+    <rect x="24" y="18" width="7" height="220" rx="3.5" fill="#ffffff" opacity="0.28" />
+    <path d="M88 4 C98 -10 112 -2 106 12 C98 20 84 14 88 4 Z" fill="#f43f5e" />
+    <path d="M94 -6 L102 -12 L98 -2 Z" fill="#22c55e" />
+  </g>
+
+  <!-- Vaso grande Papaya (centro) -->
+  <g transform="translate(338, 185)">
+    <rect x="74" y="-56" width="8" height="145" rx="4" transform="rotate(14 74 -56)" fill="#f59e0b" />
+    <path d="M10 0 L124 0 L109 298 C108 308 100 315 90 315 L44 315 C34 315 26 308 25 298 Z" fill="#ffffff" fill-opacity="0.15" stroke="#fdba74" stroke-opacity="0.55" stroke-width="2.5" />
+    <path d="M16 52 Q67 62 118 52 L106 294 C105 302 98 308 90 308 L44 308 C36 308 29 302 28 294 Z" fill="url(#papayaGrad)" opacity="0.95" />
+    <ellipse cx="67" cy="52" rx="51" ry="8" fill="#fed7aa" opacity="0.88" />
+    <rect x="26" y="20" width="9" height="260" rx="4.5" fill="#ffffff" opacity="0.32" />
+    <!-- Hoja de menta -->
+    <ellipse cx="48" cy="46" rx="14" ry="7" transform="rotate(-22 48 46)" fill="#22c55e" />
+    <ellipse cx="62" cy="43" rx="13" ry="6" transform="rotate(18 62 43)" fill="#4ade80" />
+  </g>
+</svg>
