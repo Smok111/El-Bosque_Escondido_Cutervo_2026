@@ -1,7 +1,4 @@
-// Módulo para consultar DNI (RENIEC) y RUC (SUNAT).
-// Las llamadas se hacen contra el proxy interno /api/consulta/[tipo], que a su
-// vez consulta a apis.net.pe desde el servidor. Así el token nunca se expone al
-// navegador y se evita el bloqueo por CORS.
+import { apiFetch } from "./api";
 
 export type ConsultaDniResponse = {
   dni: string;
@@ -23,9 +20,10 @@ export type ConsultaRucResponse = {
 };
 
 async function consultar(numero: string, tipo: "dni" | "ruc") {
-  const res = await fetch(`/api/consulta/${tipo}?numero=${encodeURIComponent(numero)}`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
+  const res = await apiFetch(`/documents/${tipo}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ numero }),
   });
 
   const data = await res.json().catch(() => ({}));
@@ -76,8 +74,8 @@ export async function consultarRUC(ruc: string): Promise<ConsultaRucResponse> {
   return {
     ruc: cleanRuc,
     razonSocial: data.razonSocial || data.nombre || "",
-    estado: data.estado || "ACTIVO",
-    condicion: data.condicion || "HABIDO",
+    estado: data.estado || "",
+    condicion: data.condicion || "",
     direccion: data.direccion || "",
     departamento: data.departamento || "",
     provincia: data.provincia || "",

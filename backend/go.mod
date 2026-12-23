@@ -1,4 +1,4 @@
-module casita-nortena
+module bosque-escondido
 
 go 1.26.2
 

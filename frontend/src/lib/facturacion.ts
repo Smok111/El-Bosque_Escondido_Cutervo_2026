@@ -1,4 +1,4 @@
-// Lógica de negocio para facturación, ventas, clientes, productos, facturas y boletas en Sabor Chugurano.
+// Lógica de negocio para facturación, ventas, clientes, productos, facturas y boletas.
 // Persistido en el backend (tablas clientes / ventas / venta_items).
 
 import { apiFetch } from "./api";
@@ -30,9 +30,17 @@ export type DetalleVenta = {
   subtotal: number;
 };
 
+export const COMPROBANTES = {
+  simple: { nombre: "Boleta simple", serie: "S001" },
+  boleta: { nombre: "Boleta con DNI", serie: "B001" },
+  factura: { nombre: "Factura", serie: "F001" },
+} as const;
+
+export type TipoComprobante = keyof typeof COMPROBANTES;
+
 export type Venta = {
   id: number;
-  tipo: "factura" | "boleta";
+  tipo: TipoComprobante;
   serie: string;
   numero: string;
   cliente_id: number;
@@ -46,6 +54,7 @@ export type Venta = {
   metodo_pago: "Efectivo" | "Yape" | "Plin" | "Tarjeta" | "Transferencia" | "Mixto";
   fecha: string;
   estado: "Emitida" | "Anulada";
+  cash_recorded?: boolean;
 };
 
 async function errorMessage(res: Response): Promise<string> {
@@ -92,21 +101,34 @@ export async function obtenerVentas(): Promise<Venta[]> {
   const res = await apiFetch(`/ventas`, { cache: "no-store" });
   if (!res.ok) throw new Error(await errorMessage(res));
   const data = await res.json();
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data)
+    ? data.map((venta: Venta) => ({ ...venta, tipo: venta.tipo.toLowerCase() as TipoComprobante }))
+    : [];
 }
 
-export async function registrarVenta(venta: Venta): Promise<Venta> {
+type PagoVenta = { method: string; amount: number };
+
+export async function registrarVenta(
+  venta: Venta,
+  cobro: { paymentId: number } | { shiftId: number; payments: PagoVenta[]; requestId: string },
+): Promise<Venta> {
   const res = await apiFetch(`/ventas`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       ...venta,
-      tipo: venta.tipo === "boleta" ? "Boleta" : "Factura",
+      ...("paymentId" in cobro
+        ? { payment_id: cobro.paymentId }
+        : { cash_shift_id: cobro.shiftId, payments: cobro.payments, request_id: cobro.requestId }),
     }),
   });
   if (!res.ok) throw new Error(await errorMessage(res));
   const data = await res.json();
-  return { ...venta, id: data.id };
+  if (data.replayed) {
+    const existing = (await obtenerVentas()).find((item) => item.id === data.id);
+    if (existing) return existing;
+  }
+  return { ...venta, id: data.id, serie: data.serie ?? venta.serie, numero: data.numero ?? venta.numero, cash_recorded: true };
 }
 
 export async function actualizarVenta(

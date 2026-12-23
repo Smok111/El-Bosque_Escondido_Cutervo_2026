@@ -1,4 +1,4 @@
--- schema_postgres.sql - Sabor Chugurano (compatible con Supabase / PostgreSQL)
+-- Esquema de El Bosque Escondido Cutervo (PostgreSQL).
 
 -- ===================== Tablas base =====================
 
@@ -35,10 +35,10 @@ CREATE TABLE IF NOT EXISTS menu_items (
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     name VARCHAR(150) NOT NULL,
     description TEXT,
-    price NUMERIC(10, 2) NOT NULL,
+    price NUMERIC(10, 2),
     image_url TEXT,
     is_available BOOLEAN DEFAULT TRUE,
-    includes_entrada BOOLEAN DEFAULT TRUE,
+    includes_entrada BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -98,6 +98,17 @@ CREATE TABLE IF NOT EXISTS reservations (
     status VARCHAR(50) DEFAULT 'Confirmada',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS restaurant_reviews (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT NOT NULL CHECK (char_length(comment) BETWEEN 10 AND 500),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS photo_jpeg BYTEA CHECK (octet_length(photo_jpeg) BETWEEN 1 AND 524288);
+ALTER TABLE restaurant_reviews ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_restaurant_reviews_recent ON restaurant_reviews(updated_at DESC, id DESC);
 
 -- Migraciones idempotentes para bases de datos ya existentes.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30);
@@ -161,6 +172,7 @@ CREATE TABLE IF NOT EXISTS ventas (
     estado VARCHAR(20) DEFAULT 'Emitida',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE SEQUENCE IF NOT EXISTS boleta_simple_numero_seq;
 
 -- Detalle de cada comprobante
 CREATE TABLE IF NOT EXISTS venta_items (
@@ -175,162 +187,164 @@ CREATE TABLE IF NOT EXISTS venta_items (
 
 -- ===================== Datos iniciales =====================
 
--- Clientes por defecto
-INSERT INTO clientes (id, nombre, dni, direccion, telefono) VALUES
-(1, 'Clientes Varios / Mostrador', '00000000', 'Chugur / Lima', ''),
-(2, 'Juan Carlos Mendoza', '47589632', 'Av. Las Palmeras 340', '987654321')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO clientes (id, nombre, ruc, direccion, telefono) VALUES
-(3, 'Inversiones Chugur SAC', '20601234567', 'Jr. Comercio 512, Lima', '945123789')
-ON CONFLICT (id) DO NOTHING;
-
--- Categorías de Sabor Chugurano
-INSERT INTO categories (id, name) VALUES
-(1, 'Menú del Día (Inc. Entrada)'),
-(2, 'Entradas'),
-(3, 'Pescados y Mariscos'),
-(4, 'Pollos y Carnes'),
-(5, 'Chaufas'),
-(6, 'Parrillas'),
-(7, 'Bebidas'),
-(8, 'Menú de Noche (Alitas)'),
-(9, 'Desayunos y Sándwiches')
-ON CONFLICT (id) DO NOTHING;
-
--- Platos de Sabor Chugurano
-INSERT INTO menu_items (id, category_id, name, description, price, image_url, is_available) VALUES
-(1, 1, 'Costilla Dorada (Menú)', 'Jugosa costilla de cerdo dorada al punto, con arroz graneado y ensalada fresca. ¡Incluye Entrada a elección: Sopa del Día o Papa a la Huancaína!', 10.00, '/images/costilla_dorada.jpg', TRUE),
-(2, 1, 'Pavita (Menú)', 'Tierna pavita dorada con aderezo casero chugurano, arroz y ensalada. ¡Incluye Entrada a elección: Sopa del Día o Papa a la Huancaína!', 10.00, '/images/pavita_dorada.jpg', TRUE),
-(3, 1, 'Seco a la Norteña de Pollo (Menú)', 'Guiso norteño tradicional de pollo al culantro y chicha de jora, con frejoles y arroz. ¡Incluye Entrada a elección: Sopa del Día o Papa a la Huancaína!', 10.00, '/images/seco_pollo.jpg', TRUE),
-(4, 1, 'Pescado Frito (Menú)', 'Filete de pescado crocante servido con arroz, yucas doradas y zarza criolla. ¡Incluye Entrada a elección: Sopa del Día o Papa a la Huancaína!', 10.00, '/images/pescado_frito.jpg', TRUE),
-(5, 2, 'Sopa del Día', 'Reconfortante caldo casero con fideos, verduras selectas y hierbas andinas aromáticas. (Incluida con el Menú del Día o a la carta).', 6.00, '/images/sopa_del_dia.jpg', TRUE),
-(6, 2, 'Papa a la Huancaína', 'Rodajas de papa sancochada bañadas en cremosa salsa huancaína tradicional, huevo duro y aceituna. (Incluida con el Menú del Día o a la carta).', 8.00, '/images/papa_huancaina.jpg', TRUE),
-(7, 3, 'Filete d'' Tilapia', 'Filete de tilapia fresca a la plancha con arroz blanco, guarnición de papas o yucas y ensalada fresca.', 13.00, '/images/pescado_frito.jpg', TRUE),
-(8, 3, 'Chicharrón d'' Pota', 'Trozos crocantes de pota marina en tempura criolla, acompañados de yucas fritas, salsa tártara y zarza de cebolla roja.', 14.00, '/images/chicharron_pota.jpg', TRUE),
-(9, 3, 'Trucha Frita', 'Trucha entera dorada al punto crocante con papas doradas, arroz blanco y zarza criolla con limón norteño.', 20.00, '/images/trucha_frita.jpg', TRUE),
-(10, 3, 'Chicharrón d'' Pescado', 'Dados de pescado fresco rebozados y fritos al punto crujiente, servidos con yucas y salsa tártara.', 25.00, '/images/chicharron_pescado.jpg', TRUE),
-(11, 3, 'Arroz c/ Mariscos', 'Arroz criollo flameado al wok con mixtura de mariscos frescos, ají panca, pisco y culantro, con toque de queso.', 25.00, '/images/arroz_mariscos.png', TRUE),
-(12, 3, 'Ceviche Simple', 'Pescado fresco del día marinado al instante en puro limón norteño, ají limo, cebolla roja, camote glaseado y choclo.', 25.00, '/images/ceviche_hero.png', TRUE),
-(13, 3, 'Ceviche Mixto', 'Pescado fresco y mixtura marina selecta marinados con ají limo, camote glaseado, choclo y canchita.', 30.00, '/images/ceviche_mixto.jpg', TRUE),
-(14, 3, 'Dúo Marino', 'Ceviche fresco tradicional acompañado de crujiente chicharrón de pescado o pota.', 29.00, '/images/chicharron_pescado.jpg', TRUE),
-(15, 3, 'Trío Marino', 'Festín marino completo: Ceviche clásico + Arroz con mariscos flameado + Chicharrón de pescado crocante.', 35.00, '/images/trio_marino.jpg', TRUE),
-(16, 3, 'Frito c/ Ceviche', 'Filete de pescado crocante servido con porción de ceviche fresco norteño y camote.', 15.00, '/images/pescado_frito.jpg', TRUE),
-(17, 3, 'Leche d'' Tigre', 'Copa de concentrado marino cítrico y picante con trozos de pescado, canchita serrana y chicharrón.', 15.00, '/images/ceviche_mixto.jpg', TRUE),
-(18, 4, 'Pollo Frito', 'Presa crujiente de pollo dorado con finas especias secretas, papas fritas y ensalada fresca.', 13.00, '/images/pavita_dorada.jpg', TRUE),
-(19, 4, 'Alita Broster', 'Porción de alitas crocantes estilo broaster con papas fritas artesanales y cremas caseras.', 13.00, '/images/pavita_dorada.jpg', TRUE),
-(20, 4, 'Pechuga a la Plancha', 'Filete de pechuga de pollo marinada y sellada a la plancha con papas fritas y ensalada fresca.', 13.00, '/images/pavita_dorada.jpg', TRUE),
-(21, 4, 'Milanesa d'' Pollo', 'Pechuga apanada dorada y crujiente servida con papas fritas y arroz blanco bien graneado.', 18.00, '/images/pavita_dorada.jpg', TRUE),
-(22, 4, 'Chuleta d'' Chancho', 'Jugosa chuleta de cerdo a la plancha/parrilla con papas doradas, arroz y ensalada mixta.', 20.00, '/images/costilla_dorada.jpg', TRUE),
-(23, 4, 'Lomo Saltado', 'Trozos de lomo fino salteados al wok con cebolla, tomate, ají amarillo y culantro, con papas fritas y arroz.', 25.00, '/images/lomo_saltado.png', TRUE),
-(24, 4, 'Chicharrón Pollo', 'Trocitos jugosos de pollo marinados al limón y especias, fritos crocantes con papas fritas y salsas.', 18.00, '/images/pavita_dorada.jpg', TRUE),
-(25, 5, 'Chaufa Pollo', 'Arroz al wok flameado con dados de pechuga de pollo, cebollita china fresca, huevo revuelto y aceite de ajonjolí.', 14.00, '/images/arroz_mariscos.png', TRUE),
-(26, 5, 'Chaufa Carne', 'Arroz salteado con lomo de res tierno, cebollita china y salsa de soya al estilo chifa tradicional.', 18.00, '/images/lomo_saltado.png', TRUE),
-(27, 5, 'Chaufa Mixto', 'Arroz flameado al wok con trozos de pollo, carne de res, huevo revuelto y toques aromáticos de kion y sésamo.', 20.00, '/images/arroz_mariscos.png', TRUE),
-(28, 6, 'Parrilla Simple', 'Corte tierno a las brasas sazonado con chimichurri de la casa, papas fritas y ensalada parrillera.', 20.00, '/images/lomo_saltado.png', TRUE),
-(29, 6, 'Parrilla Mixta', 'Generosa combinación a la brasa con carne de res, chuleta, chorizo y pollo, con papas y cremas.', 25.00, '/images/costilla_dorada.jpg', TRUE),
-(30, 6, 'Parrilla a lo Pobre', 'Carne a la parrilla montada con plátano frito dulce, dos huevos fritos a caballo, papas fritas y arroz.', 28.00, '/images/costilla_dorada.jpg', TRUE),
-(31, 7, 'Chicha Morada Tradicional (Jarra)', 'Bebida ancestral peruana a base de maíz morado, piña, manzana, canela, clavo de olor y limón fresco.', 8.00, '/images/chicha_morada.png', TRUE),
-(32, 7, 'Gaseosa / Refresco Personal', 'Bebida helada personal (Inca Kola / Coca Cola de 500ml).', 5.00, '/images/gaseosa_refresco.jpg', TRUE)
-ON CONFLICT (id) DO NOTHING;
-
--- Migración idempotente de fotos reales (solo actualiza si el plato aún conserva su imagen genérica original)
-UPDATE menu_items AS m
-SET image_url = v.new_url
-FROM (VALUES
-  (1, '/images/lomo_saltado.png', '/images/costilla_dorada.jpg'),
-  (2, '/images/lomo_saltado.png', '/images/pavita_dorada.jpg'),
-  (3, '/images/lomo_saltado.png', '/images/seco_pollo.jpg'),
-  (4, '/images/ceviche_hero.png', '/images/pescado_frito.jpg'),
-  (5, '/images/parihuela.png', '/images/sopa_del_dia.jpg'),
-  (6, '/images/causa_rellena.png', '/images/papa_huancaina.jpg'),
-  (7, '/images/ceviche_hero.png', '/images/pescado_frito.jpg'),
-  (8, '/images/ceviche_hero.png', '/images/chicharron_pota.jpg'),
-  (9, '/images/ceviche_hero.png', '/images/trucha_frita.jpg'),
-  (10, '/images/ceviche_hero.png', '/images/chicharron_pescado.jpg'),
-  (13, '/images/ceviche_hero.png', '/images/ceviche_mixto.jpg'),
-  (14, '/images/ceviche_hero.png', '/images/chicharron_pescado.jpg'),
-  (15, '/images/arroz_mariscos.png', '/images/trio_marino.jpg'),
-  (16, '/images/ceviche_hero.png', '/images/pescado_frito.jpg'),
-  (17, '/images/ceviche_hero.png', '/images/ceviche_mixto.jpg'),
-  (18, '/images/lomo_saltado.png', '/images/pavita_dorada.jpg'),
-  (19, '/images/lomo_saltado.png', '/images/pavita_dorada.jpg'),
-  (20, '/images/lomo_saltado.png', '/images/pavita_dorada.jpg'),
-  (21, '/images/lomo_saltado.png', '/images/pavita_dorada.jpg'),
-  (22, '/images/lomo_saltado.png', '/images/costilla_dorada.jpg'),
-  (24, '/images/lomo_saltado.png', '/images/pavita_dorada.jpg'),
-  (29, '/images/lomo_saltado.png', '/images/costilla_dorada.jpg'),
-  (30, '/images/lomo_saltado.png', '/images/costilla_dorada.jpg'),
-  (32, '/images/chicha_morada.png', '/images/gaseosa_refresco.jpg')
-) AS v(id, old_url, new_url)
-WHERE m.id = v.id
-  AND (m.image_url IS NULL OR m.image_url = '' OR m.image_url = v.old_url);
-
--- Sincronizar secuencia antes de agregar productos sin colisión de IDs personalizados
-SELECT setval(pg_get_serial_sequence('menu_items', 'id'), COALESCE((SELECT MAX(id) FROM menu_items), 1));
-
--- Bebidas familiares (1L..3L), aguas peruanas, jugos, menú de noches (alitas) y desayunos/sándwiches
-INSERT INTO menu_items (category_id, name, description, price, image_url, is_available, includes_entrada)
-SELECT v.category_id, v.name, v.description, v.price, v.image_url, TRUE, v.includes_entrada
-FROM (VALUES
-  (7, 'Inca Kola Gordita (625 ml)', 'Clásica botella de vidrio Inca Kola Gordita bien helada de 625 ml.', 6.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Inca Kola 1 Litro', 'Botella de Inca Kola helada de 1 Litro, ideal para compartir en mesa.', 8.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Inca Kola 1.5 Litros', 'Botella de Inca Kola helada de 1.5 Litros (litro y medio).', 10.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Inca Kola 2 Litros', 'Botella familiar de Inca Kola helada de 2 Litros.', 13.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Inca Kola 3 Litros', 'Botella súper familiar de Inca Kola helada de 3 Litros.', 16.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Coca-Cola 1 Litro', 'Botella de Coca-Cola helada de 1 Litro, ideal para compartir en mesa.', 8.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Coca-Cola 1.5 Litros', 'Botella de Coca-Cola helada de 1.5 Litros (litro y medio).', 10.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Coca-Cola 2 Litros', 'Botella familiar de Coca-Cola helada de 2 Litros.', 13.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Coca-Cola 3 Litros', 'Botella súper familiar de Coca-Cola helada de 3 Litros.', 16.00, '/images/gaseosa_refresco.jpg', FALSE),
-  (7, 'Agua San Luis Sin Gas (625 ml)', 'Agua mineral San Luis sin gas helada o al tiempo (botella personal).', 3.00, '/images/agua_sin_gas.svg', FALSE),
-  (7, 'Agua San Luis Con Gas (625 ml)', 'Agua mineral San Luis con gas bien helada (botella personal).', 3.50, '/images/agua_con_gas.svg', FALSE),
-  (7, 'Agua San Luis 2.5 Litros', 'Botella familiar de agua San Luis sin gas de 2.5 Litros.', 7.00, '/images/agua_sin_gas.svg', FALSE),
-  (7, 'Agua Cielo Sin Gas (625 ml)', 'Agua Cielo sin gas helada o al tiempo (botella personal).', 3.00, '/images/agua_sin_gas.svg', FALSE),
-  (7, 'Agua Cielo Con Gas (625 ml)', 'Agua Cielo con gas bien helada (botella personal).', 3.50, '/images/agua_con_gas.svg', FALSE),
-  (7, 'Agua Cielo 1 Litro', 'Botella de agua Cielo sin gas de 1 Litro.', 4.50, '/images/agua_sin_gas.svg', FALSE),
-  (7, 'Agua San Mateo Sin Gas (600 ml)', 'Agua mineral de manantial San Mateo sin gas (botella personal).', 3.50, '/images/agua_sin_gas.svg', FALSE),
-  (7, 'Agua San Mateo Con Gas (600 ml)', 'Agua mineral de manantial San Mateo con gas (botella personal).', 4.00, '/images/agua_con_gas.svg', FALSE),
-  (7, 'Agua Mineral Socosani (500 ml)', 'Agua mineral natural gasificada Socosani bien helada.', 4.00, '/images/agua_con_gas.svg', FALSE),
-  (7, 'Jugo de Papaya', 'Jugo natural recién licuado de papaya fresca (ideal para desayuno o acompañar tus comidas).', 6.00, '/images/jugos_naturales.svg', FALSE),
-  (7, 'Jugo de Piña', 'Refrescante jugo natural de piña golden recién preparado.', 6.00, '/images/jugos_naturales.svg', FALSE),
-  (7, 'Jugo Surtido', 'Clásico jugo surtido de frutas frescas de estación recién licuado.', 7.00, '/images/jugos_naturales.svg', FALSE),
-  (7, 'Jugo Especial', 'Nutritivo jugo especial con frutas selectas, leche, huevo y toque de algarrobina o miel.', 9.00, '/images/jugos_naturales.svg', FALSE),
-  (7, 'Jugo de Fresa c/ Leche', 'Cremoso jugo natural de fresas frescas licuadas con leche.', 8.00, '/images/jugos_naturales.svg', FALSE),
-  (7, 'Jugo de Naranja Natural', 'Jugo puro de naranja recién exprimido al instante.', 7.00, '/images/jugos_naturales.svg', FALSE),
-  (8, 'Alitas BBQ', 'Porción nocturna de alitas crocantes bañadas en salsa barbacoa ahumada, con papas fritas y cremas.', 16.00, '/images/alitas_noche.svg', FALSE),
-  (8, 'Alitas a la Maracuyá', 'Crujientes alitas de noche glaseadas en salsa dulce-cítrica de maracuyá, con papas fritas.', 17.00, '/images/alitas_noche.svg', FALSE),
-  (8, 'Alitas Picantes', 'Alitas nocturnas bañadas en salsa picante de la casa, acompañadas de papas fritas y cremas.', 16.00, '/images/alitas_noche.svg', FALSE),
-  (8, 'Alitas Broster (Noche)', 'Porción nocturna de alitas estilo broaster / broster súper crocantes con papas fritas y cremas.', 15.00, '/images/pavita_dorada.jpg', FALSE),
-  (4, 'Pollo Broaster', 'Presa de pollo súper crocante estilo broaster / broster con papas fritas artesanales, ensalada fresca y cremas.', 14.00, '/images/pavita_dorada.jpg', TRUE),
-  (4, 'Saltadito de Pollo', 'Trozos de pollo saltadito / saltado al wok con cebolla, tomate, ají amarillo y culantro, servido con papas fritas y arroz.', 16.00, '/images/lomo_saltado.png', TRUE),
-  (9, 'Desayuno Lomo al Jugo', 'Jugoso lomo fino saltado al jugo para desayuno, servido con pan crocante o arroz caliente y café/infusión.', 16.00, '/images/lomo_saltado.png', FALSE),
-  (9, 'Desayuno Pescado Frito', 'Filete de pescado frito crocante para desayuno, acompañado de pan francés o camote, zarza y café/infusión.', 14.00, '/images/pescado_frito.jpg', FALSE),
-  (9, 'Desayuno Americano / Chugurano', 'Huevos al gusto, jamón o salchicha dorada, pan francés crocante y café o infusión caliente.', 12.00, '/images/costilla_dorada.jpg', FALSE),
-  (9, 'Sándwich de Pollo Deshilachado', 'Pan crocante relleno con tierno pollo deshilachado, apio, lechuga y mayonesa casera.', 8.00, '/images/sandwich_desayuno.svg', FALSE),
-  (9, 'Sándwich de Chicharrón', 'Tradicional pan con chicharrón de cerdo dorado, láminas de camote frito y zarza criolla.', 12.00, '/images/sandwich_desayuno.svg', FALSE),
-  (9, 'Sándwich de Lomo al Jugo', 'Pan francés o ciabatta crocante relleno con lomo fino al jugo, cebolla y tomate.', 14.00, '/images/sandwich_desayuno.svg', FALSE),
-  (9, 'Sándwich Mixto (Jamón y Queso)', 'Pan tostado caliente con jamón inglés y queso edam fundido.', 6.00, '/images/sandwich_desayuno.svg', FALSE),
-  (9, 'Sándwich Triple Clásico', 'Clásico sándwich triple con palta fresca, tomate y huevo duro.', 7.00, '/images/sandwich_desayuno.svg', FALSE),
-  (9, 'Café Pasado / c/ Leche', 'Taza de café peruano recién pasado (negro o con leche) e infusiones calientes.', 4.00, '/images/sandwich_desayuno.svg', FALSE)
-) AS v(category_id, name, description, price, image_url, includes_entrada)
-WHERE NOT EXISTS (
-  SELECT 1 FROM menu_items m WHERE LOWER(m.name) = LOWER(v.name)
+CREATE TABLE IF NOT EXISTS cash_shifts (
+    id BIGSERIAL PRIMARY KEY,
+    opened_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    opened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    opening_cash NUMERIC(12, 2) NOT NULL CHECK (opening_cash >= 0),
+    closed_at TIMESTAMPTZ,
+    closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    counted_cash NUMERIC(12, 2) CHECK (counted_cash >= 0),
+    expected_cash_at_close NUMERIC(12, 2),
+    closing_note VARCHAR(300) NOT NULL DEFAULT ''
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cash_shifts_single_open ON cash_shifts ((TRUE)) WHERE closed_at IS NULL;
+ALTER TABLE cash_shifts ENABLE ROW LEVEL SECURITY;
 
--- Garantizar que Entradas (2) y Bebidas (7) no soliciten entrada al tomar pedidos
-UPDATE menu_items
-SET includes_entrada = FALSE
-WHERE category_id IN (2, 7)
-  AND includes_entrada IS DISTINCT FROM FALSE;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS cash_shift_id BIGINT REFERENCES cash_shifts(id) ON DELETE RESTRICT;
+CREATE INDEX IF NOT EXISTS idx_payments_cash_shift ON payments (cash_shift_id) WHERE cash_shift_id IS NOT NULL;
 
--- Usuarios de Sabor Chugurano
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS payment_id INTEGER REFERENCES payments(id) ON DELETE RESTRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_payment ON ventas (payment_id) WHERE payment_id IS NOT NULL;
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS request_id VARCHAR(80);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_request ON ventas (request_id) WHERE request_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS venta_payments (
+    id BIGSERIAL PRIMARY KEY,
+    venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE RESTRICT,
+    cash_shift_id BIGINT NOT NULL REFERENCES cash_shifts(id) ON DELETE RESTRICT,
+    payment_method VARCHAR(50) NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_venta_payments_cash_shift ON venta_payments (cash_shift_id);
+ALTER TABLE venta_payments ENABLE ROW LEVEL SECURITY;
+
+-- Cliente genérico para ventas de mostrador.
+INSERT INTO clientes (id, nombre, dni) VALUES
+(1, 'Clientes Varios / Mostrador', '00000000')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY);
+
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE menu_items ALTER COLUMN price DROP NOT NULL;
+ALTER TABLE menu_items ALTER COLUMN includes_entrada SET DEFAULT FALSE;
+ALTER TABLE categories ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE categories DROP CONSTRAINT IF EXISTS categories_name_key;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_active_categories_name ON categories (name) WHERE archived_at IS NULL;
+
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_a_la_carta') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    -- Retirar los productos del cat?logo anterior sin romper los pedidos hist?ricos.
+    UPDATE menu_items AS m
+    SET archived_at = CURRENT_TIMESTAMP, is_available = FALSE
+    FROM (VALUES
+        (1, 'Costilla Dorada (Menú)'),
+        (1, 'Pavita (Menú)'),
+        (1, 'Seco a la Norteña de Pollo (Menú)'),
+        (1, 'Pescado Frito (Menú)'),
+        (2, 'Sopa del Día'),
+        (2, 'Papa a la Huancaína'),
+        (3, 'Filete d'' Tilapia'),
+        (3, 'Chicharrón d'' Pota'),
+        (3, 'Trucha Frita'),
+        (3, 'Chicharrón d'' Pescado'),
+        (3, 'Arroz c/ Mariscos'),
+        (3, 'Ceviche Simple'),
+        (3, 'Ceviche Mixto'),
+        (3, 'Dúo Marino'),
+        (3, 'Trío Marino'),
+        (3, 'Frito c/ Ceviche'),
+        (3, 'Leche d'' Tigre'),
+        (4, 'Pollo Frito'),
+        (4, 'Alita Broster'),
+        (4, 'Pechuga a la Plancha'),
+        (4, 'Milanesa d'' Pollo'),
+        (4, 'Chuleta d'' Chancho'),
+        (4, 'Lomo Saltado'),
+        (4, 'Chicharrón Pollo'),
+        (5, 'Chaufa Pollo'),
+        (5, 'Chaufa Carne'),
+        (5, 'Chaufa Mixto'),
+        (6, 'Parrilla Simple'),
+        (6, 'Parrilla Mixta'),
+        (6, 'Parrilla a lo Pobre'),
+        (7, 'Chicha Morada Tradicional (Jarra)'),
+        (7, 'Gaseosa / Refresco Personal'),
+        (7, 'Inca Kola Gordita (625 ml)'),
+        (7, 'Inca Kola 1 Litro'),
+        (7, 'Inca Kola 1.5 Litros'),
+        (7, 'Inca Kola 2 Litros'),
+        (7, 'Inca Kola 3 Litros'),
+        (7, 'Coca-Cola 1 Litro'),
+        (7, 'Coca-Cola 1.5 Litros'),
+        (7, 'Coca-Cola 2 Litros'),
+        (7, 'Coca-Cola 3 Litros'),
+        (7, 'Agua San Luis Sin Gas (625 ml)'),
+        (7, 'Agua San Luis Con Gas (625 ml)'),
+        (7, 'Agua San Luis 2.5 Litros'),
+        (7, 'Agua Cielo Sin Gas (625 ml)'),
+        (7, 'Agua Cielo Con Gas (625 ml)'),
+        (7, 'Agua Cielo 1 Litro'),
+        (7, 'Agua San Mateo Sin Gas (600 ml)'),
+        (7, 'Agua San Mateo Con Gas (600 ml)'),
+        (7, 'Agua Mineral Socosani (500 ml)'),
+        (7, 'Jugo de Papaya'),
+        (7, 'Jugo de Piña'),
+        (7, 'Jugo Surtido'),
+        (7, 'Jugo Especial'),
+        (7, 'Jugo de Fresa c/ Leche'),
+        (7, 'Jugo de Naranja Natural'),
+        (8, 'Alitas BBQ'),
+        (8, 'Alitas a la Maracuyá'),
+        (8, 'Alitas Picantes'),
+        (8, 'Alitas Broster (Noche)'),
+        (4, 'Pollo Broaster'),
+        (4, 'Saltadito de Pollo'),
+        (9, 'Desayuno Lomo al Jugo'),
+        (9, 'Desayuno Pescado Frito'),
+        (9, 'Sándwich de Pollo Deshilachado'),
+        (9, 'Sándwich de Chicharrón'),
+        (9, 'Sándwich de Lomo al Jugo'),
+        (9, 'Sándwich Mixto (Jamón y Queso)'),
+        (9, 'Sándwich Triple Clásico'),
+        (9, 'Café Pasado / c/ Leche')
+    ) AS legacy(category_id, name)
+    WHERE m.category_id = legacy.category_id AND m.name = legacy.name AND m.archived_at IS NULL;
+
+    UPDATE menu_items AS m
+    SET archived_at = CURRENT_TIMESTAMP, is_available = FALSE
+    FROM categories AS c
+    WHERE m.category_id = c.id AND m.archived_at IS NULL
+      AND c.name IN ('Menú del Día (Inc. Entrada)', 'Menú de Noche (Alitas)');
+
+    UPDATE categories AS c
+    SET archived_at = CURRENT_TIMESTAMP
+    WHERE c.archived_at IS NULL
+      AND (c.id, c.name) IN (
+          (1, 'Menú del Día (Inc. Entrada)'), (2, 'Entradas'), (3, 'Pescados y Mariscos'),
+          (4, 'Pollos y Carnes'), (5, 'Chaufas'), (6, 'Parrillas'), (7, 'Bebidas'),
+          (8, 'Menú de Noche (Alitas)'), (9, 'Desayunos y Sándwiches')
+      )
+      AND NOT EXISTS (SELECT 1 FROM menu_items AS m WHERE m.category_id = c.id AND m.archived_at IS NULL);
+
+    PERFORM setval(pg_get_serial_sequence('categories', 'id'), COALESCE((SELECT MAX(id) FROM categories), 1));
+    INSERT INTO categories (name) VALUES ('A la carta') ON CONFLICT DO NOTHING;
+END $$;
+
+-- Cuentas iniciales del restaurante.
 -- La contraseña inicial es un marcador: el backend genera una contraseña
 -- aleatoria fuerte en el primer arranque y la muestra en los logs de Render.
 INSERT INTO users (id, role_id, name, email, password_hash) VALUES
-(1, 1, 'Administrador General', 'admin@saborchugurano.pe', '__ROTATE_ON_START__'),
-(2, 2, 'Juan Pérez (Mesero)', 'mesero@saborchugurano.pe', '__ROTATE_ON_START__'),
-(3, 3, 'Carlos Morales (Cajero)', 'cajero@saborchugurano.pe', '__ROTATE_ON_START__'),
-(4, 4, 'Doña Rosa (Cocinera Chef)', 'cocina@saborchugurano.pe', '__ROTATE_ON_START__')
+(1, 1, 'Administrador General', 'admin@bosqueescondido.example', '__ROTATE_ON_START__'),
+(2, 2, 'Juan Pérez (Mesero)', 'mesero@bosqueescondido.example', '__ROTATE_ON_START__'),
+(3, 3, 'Carlos Morales (Cajero)', 'cajero@bosqueescondido.example', '__ROTATE_ON_START__'),
+(4, 4, 'Doña Rosa (Cocinera Chef)', 'cocina@bosqueescondido.example', '__ROTATE_ON_START__')
 ON CONFLICT (id) DO NOTHING;
 
 -- ===================== Sincronizar secuencias =====================
@@ -347,3 +361,216 @@ SELECT setval(pg_get_serial_sequence('reservations', 'id'),COALESCE((SELECT MAX(
 SELECT setval(pg_get_serial_sequence('daily_menus', 'id'), COALESCE((SELECT MAX(id) FROM daily_menus), 1));
 SELECT setval(pg_get_serial_sequence('ventas', 'id'),      COALESCE((SELECT MAX(id) FROM ventas), 1));
 SELECT setval(pg_get_serial_sequence('venta_items', 'id'), COALESCE((SELECT MAX(id) FROM venta_items), 1));
+
+-- Cargar las fotos de la cocina de Cutervo una sola vez. El administrador
+-- confirma el precio y puede editar o retirar cada plato desde la carta.
+DO $$
+DECLARE
+    carta_id INTEGER;
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_platos_fotografiados') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    SELECT id INTO carta_id FROM categories WHERE name = 'A la carta' AND archived_at IS NULL;
+    IF carta_id IS NULL THEN
+        INSERT INTO categories (name) VALUES ('A la carta') RETURNING id INTO carta_id;
+    END IF;
+
+    INSERT INTO menu_items (category_id, name, image_url, price)
+    SELECT carta_id, foto.nombre, '/images/cocina-real/' || foto.archivo, NULL
+    FROM (VALUES
+        ('Caldo con pollo y fideos', 'caldos-en-la-terraza.webp'),
+        ('Pescado con arroz', 'pescado-con-arroz.webp'),
+        ('Cuy dorado con arroz', 'cuy-dorado-con-arroz.webp'),
+        ('Cuy entero con envueltos', 'cuy-entero-con-envueltos.webp'),
+        ('Cerdo dorado', 'cerdo-dorado.webp'),
+        ('Chicharrón con guarnición', 'chicharron-con-guarnicion.webp'),
+        ('Surtido de carnes', 'surtido-de-carnes.webp'),
+        ('Platos para compartir', 'platos-para-compartir.webp'),
+        ('Envueltos en panca', 'envueltos-en-panca.webp'),
+        ('Frituras de la casa', 'frituras-de-la-casa.webp'),
+        ('Bocaditos dorados', 'bocaditos-dorados.webp'),
+        ('Guarnición con queso', 'guarnicion-con-queso.webp')
+    ) AS foto(nombre, archivo)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM menu_items m WHERE m.archived_at IS NULL
+          AND (lower(m.name) = lower(foto.nombre) OR m.image_url = '/images/cocina-real/' || foto.archivo)
+    );
+END $$;
+
+-- Nombres confirmados por el restaurante y nuevas especialidades de Cutervo.
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_tamales_postres_bebidas') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO categories (name) VALUES ('A la carta'), ('Postres'), ('Bebidas') ON CONFLICT DO NOTHING;
+
+    UPDATE menu_items AS m
+    SET name = cambio.nombre,
+        category_id = CASE WHEN cambio.nombre = 'Buñuelos con miel y quesillo'
+            THEN (SELECT id FROM categories WHERE name = 'Postres' AND archived_at IS NULL)
+            ELSE m.category_id END
+    FROM (VALUES
+        ('Envueltos en panca', 'Tamales'),
+        ('Cuy entero con envueltos', 'Cuy entero con tamales'),
+        ('Guarnición con queso', 'Buñuelos con miel y quesillo')
+    ) AS cambio(anterior, nombre)
+    WHERE m.name = cambio.anterior AND m.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM menu_items otro WHERE otro.archived_at IS NULL AND lower(otro.name) = lower(cambio.nombre));
+
+    INSERT INTO menu_items (category_id, name, description, image_url)
+    SELECT c.id, producto.nombre, producto.descripcion, '/images/cocina-real/' || producto.foto
+    FROM (VALUES
+        ('A la carta', 'Caldo verde', NULL, NULL),
+        ('A la carta', 'Humitas', NULL, NULL),
+        ('A la carta', 'Tamales', NULL, 'envueltos-en-panca.webp'),
+        ('Postres', 'Buñuelos con miel y quesillo', NULL, 'guarnicion-con-queso.webp'),
+        ('Bebidas', 'Chicha morada', NULL, 'chicha-morada.webp'),
+        ('Bebidas', 'Coca-Cola', 'Gaseosa', 'coca-cola.webp'),
+        ('Bebidas', 'Inca Kola', 'Gaseosa', 'inca-kola.webp'),
+        ('Bebidas', 'Fanta', 'Gaseosa', NULL),
+        ('Bebidas', 'Pilsen', 'Cerveza', 'pilsen.webp'),
+        ('Bebidas', 'Cusqueña Negra', 'Cerveza', NULL),
+        ('Bebidas', 'Cusqueña Trigo', 'Cerveza', NULL)
+    ) AS producto(categoria, nombre, descripcion, foto)
+    JOIN categories c ON c.name = producto.categoria AND c.archived_at IS NULL
+    WHERE NOT EXISTS (
+        SELECT 1 FROM menu_items m WHERE m.archived_at IS NULL AND lower(m.name) = lower(producto.nombre)
+    );
+END $$;
+
+-- Cortesía de la casa e imágenes para las bebidas que seguían sin foto.
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_cachadita_y_fotos_bebidas') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO categories (name) VALUES ('Bebidas') ON CONFLICT DO NOTHING;
+
+    UPDATE menu_items AS m
+    SET image_url = '/images/bebidas/' || foto.archivo
+    FROM (VALUES
+        ('Fanta', 'fanta.webp'),
+        ('Cusqueña Negra', 'cusquena-negra.webp'),
+        ('Cusqueña Trigo', 'cusquena-trigo.webp')
+    ) AS foto(nombre, archivo)
+    WHERE m.archived_at IS NULL AND lower(m.name) = lower(foto.nombre)
+      AND COALESCE(btrim(m.image_url), '') = '';
+
+    INSERT INTO menu_items (category_id, name, description, price, image_url)
+    SELECT c.id, 'Cachadita de cogollo', 'Un trago corto de aguardiente de caña puro, servido en un cacho de toro.', 0,
+           '/images/bebidas/cachadita-de-cogollo.webp'
+    FROM categories c
+    WHERE c.name = 'Bebidas' AND c.archived_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM menu_items m WHERE m.archived_at IS NULL AND lower(m.name) = 'cachadita de cogollo'
+      );
+END $$;
+
+-- Presentaciones de gaseosas y fotos de la carta de bebidas.
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_presentaciones_gaseosas') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    INSERT INTO categories (name) VALUES ('Bebidas') ON CONFLICT DO NOTHING;
+
+    UPDATE menu_items
+    SET image_url = '/images/bebidas/chicha-morada.webp'
+    WHERE archived_at IS NULL AND lower(name) = 'chicha morada';
+
+    UPDATE menu_items AS m
+    SET name = marca.nombre || ' · Gordita (600 ml)',
+        image_url = '/images/bebidas/' || marca.archivo
+    FROM (VALUES ('Coca-Cola', 'coca-cola.webp'), ('Inca Kola', 'inca-kola.webp')) AS marca(nombre, archivo)
+    WHERE m.archived_at IS NULL AND lower(m.name) = lower(marca.nombre)
+      AND NOT EXISTS (
+          SELECT 1 FROM menu_items otro
+          WHERE otro.archived_at IS NULL AND lower(otro.name) = lower(marca.nombre || ' · Gordita (600 ml)')
+      );
+
+    INSERT INTO menu_items (category_id, name, description, image_url)
+    SELECT c.id, marca.nombre || ' · ' || volumen.nombre, 'Gaseosa', '/images/bebidas/' || marca.archivo
+    FROM (VALUES ('Coca-Cola', 'coca-cola.webp'), ('Inca Kola', 'inca-kola.webp')) AS marca(nombre, archivo)
+    CROSS JOIN (VALUES ('Gordita (600 ml)'), ('1 litro'), ('1.5 litros'), ('2 litros'), ('3 litros')) AS volumen(nombre)
+    JOIN categories c ON c.name = 'Bebidas' AND c.archived_at IS NULL
+    WHERE NOT EXISTS (
+        SELECT 1 FROM menu_items m
+        WHERE m.archived_at IS NULL AND lower(m.name) = lower(marca.nombre || ' · ' || volumen.nombre)
+    );
+END $$;
+
+-- Gordita y 600 ml son dos presentaciones distintas de Inca Kola.
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_corrige_gordita') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    UPDATE menu_items AS m
+    SET name = cambio.correcto
+    FROM (VALUES
+        ('Coca-Cola · Gordita (600 ml)', 'Coca-Cola · 600 ml'),
+        ('Inca Kola · Gordita (600 ml)', 'Inca Kola · Gordita')
+    ) AS cambio(anterior, correcto)
+    WHERE m.archived_at IS NULL AND m.name = cambio.anterior
+      AND NOT EXISTS (
+          SELECT 1 FROM menu_items existente
+          WHERE existente.archived_at IS NULL AND lower(existente.name) = lower(cambio.correcto)
+      );
+
+    UPDATE menu_items
+    SET archived_at = CURRENT_TIMESTAMP, is_available = FALSE
+    WHERE archived_at IS NULL AND name IN ('Coca-Cola · Gordita (600 ml)', 'Inca Kola · Gordita (600 ml)');
+
+    INSERT INTO menu_items (category_id, name, description, image_url)
+    SELECT c.id, 'Inca Kola · 600 ml', 'Gaseosa', '/images/bebidas/inca-kola.webp'
+    FROM categories c
+    WHERE c.name = 'Bebidas' AND c.archived_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM menu_items m
+          WHERE m.archived_at IS NULL AND lower(m.name) = 'inca kola · 600 ml'
+      );
+END $$;
+
+-- Foto de Pilsen para la carta de bebidas.
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_foto_pilsen') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    UPDATE menu_items
+    SET image_url = '/images/bebidas/pilsen.webp'
+    WHERE archived_at IS NULL AND lower(name) = 'pilsen'
+      AND COALESCE(btrim(image_url), '') IN ('', '/images/cocina-real/pilsen.webp');
+END $$;
+
+-- Ilustraciones de los platos que seguían sin imagen.
+DO $$
+BEGIN
+    INSERT INTO catalog_migrations (name) VALUES ('cutervo_imagenes_caldo_verde_humitas') ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    UPDATE menu_items AS m
+    SET image_url = foto.ruta
+    FROM (VALUES
+        ('caldo verde', '/images/caldo-verde.webp'),
+        ('humitas', '/images/humitas.webp')
+    ) AS foto(nombre, ruta)
+    WHERE m.archived_at IS NULL AND lower(m.name) = foto.nombre
+      AND COALESCE(btrim(m.image_url), '') = '';
+END $$;

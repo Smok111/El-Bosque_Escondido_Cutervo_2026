@@ -1,23 +1,20 @@
 "use client";
 
+import { RESTAURANT_NAME } from "@/lib/branding";
 import { apiFetch } from "@/lib/api";
+import { useCashShifts } from "@/lib/cashShifts";
+import { useStaffUser, type StaffUser } from "@/lib/useStaffUser";
 import {
-  MenuDia,
-  EntradaDetalle,
-  obtenerMenuHoy,
-  actualizarStockDiario,
-  normalizarEntradas,
   etiquetaMesa,
   ordenarPlatosCarta,
   resolveDishImageUrl,
   compressImageFile,
   GALERIA_PLATOS_CASA,
   coincideBusqueda,
-  categoriaIncluyeEntradaPorDefecto,
 } from "@/lib/menuDiario";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   UtensilsCrossed,
   LogOut,
@@ -58,7 +55,9 @@ import {
   Check,
   Save,
   LayoutGrid,
-  List
+  List,
+  Wallet,
+  AlertTriangle
 } from "lucide-react";
 
 import { QRCodeCanvas } from "qrcode.react";
@@ -94,11 +93,10 @@ type MenuItem = {
   id: number;
   name: string;
   description: string;
-  price: number;
+  price: number | null;
   category_id: number;
   image_url?: string;
   is_available: boolean;
-  includes_entrada?: boolean;
 };
 
 
@@ -135,10 +133,22 @@ type Reservation = {
 };
 
 export default function Dashboard() {
+  return (
+    <Suspense fallback={null}>
+      <DashboardContent />
+    </Suspense>
+  );
+}
+
+function DashboardContent() {
   const router = useRouter();
-  const [user, setUser] = useState<any>(null);
+  const searchParams = useSearchParams();
+  const user = useStaffUser([1]);
+  const cashShifts = useCashShifts();
+  const activeShift = cashShifts.data?.active ?? null;
+  const lastClosedShift = cashShifts.data?.history[0] ?? null;
   const [orders, setOrders] = useState<Order[]>([]);
-  const [staff, setStaff] = useState<any[]>([]);
+  const [staff, setStaff] = useState<StaffUser[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [tables, setTables] = useState<TableStatus[]>([]);
@@ -147,15 +157,16 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [orderError, setOrderError] = useState("");
-  const [activeTab, setActiveTab] = useState("resumen");
+  const [selectedTab, setActiveTab] = useState<string | null>(null);
+  const activeTab = selectedTab ?? (searchParams.get("tab") === "menu" ? "menu" : "resumen");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const dishFormRef = useRef<HTMLDivElement | null>(null);
 
-  // Código QR de la carta pública
+  // Código QR de la información de visita
   const [showQr, setShowQr] = useState(false);
   const [qrCopied, setQrCopied] = useState(false);
-  const [menuUrl, setMenuUrl] = useState("");
+  const [visitUrl, setVisitUrl] = useState("");
 
 
   // Modal para ver detalle de orden (Item 4)
@@ -166,7 +177,6 @@ export default function Dashboard() {
   const [showAddDish, setShowAddDish] = useState(false);
   const [editingDish, setEditingDish] = useState<MenuItem | null>(null);
   const [isUploadingDishImg, setIsUploadingDishImg] = useState(false);
-  const [dailyMenuHoy, setDailyMenuHoy] = useState<MenuDia | null>(null);
   const [menuSearch, setMenuSearch] = useState("");
   const [menuCatFilter, setMenuCatFilter] = useState<number | "all">("all");
   const [menuStatusFilter, setMenuStatusFilter] = useState<"all" | "available" | "unavailable" | "no_photo">("all");
@@ -184,68 +194,20 @@ export default function Dashboard() {
     category_id: 1,
     image_url: "",
     is_available: true,
-    includes_entrada: true,
   });
 
   // Modal para agregar usuario
   const [showAddStaff, setShowAddStaff] = useState(false);
   const [newStaff, setNewStaff] = useState({ name: "", email: "", password: "", role_id: 2 });
 
-  useEffect(() => {
-    const storedUser = localStorage.getItem("user");
-    if (!storedUser) {
-      router.push("/login");
-      return;
-    }
-    const parsed = JSON.parse(storedUser);
-    // El Mesero, Cocinero o Cajero NO tienen privilegios de Administrador
-    if (parsed.role_id !== 1) {
-      if (parsed.role_id === 2) {
-        router.push("/pedidos");
-      } else if (parsed.role_id === 3) {
-        router.push("/caja");
-      } else if (parsed.role_id === 4) {
-        router.push("/cocina");
-      } else {
-        router.push("/login");
-      }
-      return;
-    }
-    setUser(parsed);
-    fetchAllData();
-  }, [router]);
-
-  const fetchAllData = async () => {
-    setLoading(true);
-    await Promise.all([
-      fetchOrders(),
-      fetchStaff(),
-      fetchMenu(),
-      fetchCategories(),
-      fetchTables(),
-      fetchReservations(),
-      fetchDailyToday(),
-    ]);
-    setLoading(false);
-  };
-
-  const fetchDailyToday = async () => {
-    try {
-      const dm = await obtenerMenuHoy();
-      setDailyMenuHoy(dm);
-    } catch {
-      /* noop */
-    }
-  };
-
-  const fetchReservations = async () => {
+  const fetchReservations = useCallback(async () => {
     try {
       const res = await apiFetch("/reservations");
       if (res.ok) setReservations(await res.json() || []);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
   const updateReservationStatus = async (id: number, newStatus: string) => {
     try {
@@ -270,32 +232,32 @@ export default function Dashboard() {
     }
   };
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       const res = await apiFetch("/orders");
       if (res.ok) setOrders(await res.json() || []);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
-  const fetchStaff = async () => {
+  const fetchStaff = useCallback(async () => {
     try {
       const res = await apiFetch("/users");
       if (res.ok) setStaff(await res.json() || []);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
-  const fetchMenu = async () => {
+  const fetchMenu = useCallback(async () => {
     try {
       const res = await apiFetch("/menu");
       if (res.ok) setMenuItems(ordenarPlatosCarta((await res.json()) || []));
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
   const filteredMenuItems = useMemo(() => {
     const sorted = ordenarPlatosCarta(menuItems);
@@ -328,39 +290,51 @@ export default function Dashboard() {
     return { available, unavailable, noPhoto, byCat };
   }, [menuItems]);
 
-  const menuDiaItems = useMemo(
-    () => ordenarPlatosCarta(menuItems.filter((d) => d.category_id === 1)),
-    [menuItems]
-  );
-
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
     try {
       const res = await apiFetch("/categories");
       if (res.ok) setCategories(await res.json() || []);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
 
-  const fetchTables = async () => {
+  const fetchTables = useCallback(async () => {
     try {
       const res = await apiFetch("/tables/status");
       if (res.ok) setTables(await res.json() || []);
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
+
+  const fetchAllData = useCallback(async () => {
+    setLoading(true);
+    await Promise.all([
+      fetchOrders(),
+      fetchStaff(),
+      fetchMenu(),
+      fetchCategories(),
+      fetchTables(),
+      fetchReservations(),
+    ]);
+    setLoading(false);
+  }, [fetchCategories, fetchMenu, fetchOrders, fetchReservations, fetchStaff, fetchTables]);
 
   useEffect(() => {
     if (!user) return;
+    const initial = window.setTimeout(fetchAllData, 0);
     const interval = setInterval(() => {
       if (document.visibilityState !== "visible") return;
       setNowMs(Date.now());
       void fetchOrders();
       void fetchTables();
     }, 8000);
-    return () => clearInterval(interval);
-  }, [user]);
+    return () => {
+      window.clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [fetchAllData, fetchOrders, fetchTables, user]);
 
   // Abrir detalle completo de orden (Item 4)
   const openOrderDetails = async (orderId: number, base?: Order) => {
@@ -406,11 +380,10 @@ export default function Dashboard() {
       const payload = {
         name: dishForm.name.trim(),
         description: dishForm.description,
-        price: parseFloat(dishForm.price) || 0,
+        price: dishForm.price === "" ? null : Number(dishForm.price),
         category_id: Number(dishForm.category_id),
         image_url: dishForm.image_url || "",
         is_available: dishForm.is_available,
-        includes_entrada: dishForm.includes_entrada,
       };
 
       const res = editingDish
@@ -438,7 +411,7 @@ export default function Dashboard() {
 
       setShowAddDish(false);
       setEditingDish(null);
-      setDishForm({ name: "", description: "", price: "", category_id: categories[0]?.id ?? 1, image_url: "", is_available: true, includes_entrada: true });
+      setDishForm({ name: "", description: "", price: "", category_id: categories[0]?.id ?? 1, image_url: "", is_available: true });
       await fetchMenu();
       showMenuNotice(editingDish ? "Plato actualizado ✓" : "Plato agregado a la carta ✓");
     } catch (err) {
@@ -455,11 +428,9 @@ export default function Dashboard() {
   const dirtyPriceItems = useMemo(() => {
     const dirty: { id: number; price: number }[] = [];
     for (const dish of menuItems) {
-      const raw = draftPrices[dish.id];
-      if (raw === undefined) continue;
-      const parsed = parseFloat(raw);
-      if (!Number.isNaN(parsed) && parsed > 0 && Math.abs(parsed - dish.price) > 0.001) {
-        dirty.push({ id: dish.id, price: Number(parsed.toFixed(2)) });
+      const price = parseFloat(draftPrices[dish.id] ?? "");
+      if (Number.isFinite(price) && price >= 0 && Number(price.toFixed(2)) !== dish.price) {
+        dirty.push({ id: dish.id, price: Number(price.toFixed(2)) });
       }
     }
     return dirty;
@@ -468,8 +439,8 @@ export default function Dashboard() {
   const saveSingleDishPrice = async (dish: MenuItem) => {
     const raw = draftPrices[dish.id];
     const parsed = parseFloat(raw ?? "");
-    if (Number.isNaN(parsed) || parsed <= 0) {
-      alert("Ingresa un precio válido mayor a 0.");
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      alert("Ingresa un precio válido. Usa 0 para una cortesía.");
       return;
     }
     const newPrice = Number(parsed.toFixed(2));
@@ -542,24 +513,11 @@ export default function Dashboard() {
       setMenuItems(prev => prev.map(d => (d.id === id ? { ...d, is_available: !current } : d)));
       const res = await apiFetch(`/menu/${id}/toggle`, { method: "PATCH" });
       if (!res.ok) throw new Error("No se pudo cambiar la disponibilidad del plato.");
-      await Promise.all([fetchMenu(), fetchDailyToday()]);
+      await fetchMenu();
     } catch (err) {
       console.error(err);
       await fetchMenu();
       alert(err instanceof Error ? err.message : "Error de conexión.");
-    }
-  };
-
-  const toggleEntradaHoy = async (ent: EntradaDetalle) => {
-    try {
-      const updated = await actualizarStockDiario({
-        entrada_nombre: ent.nombre,
-        disponible: !ent.disponible,
-      });
-      setDailyMenuHoy(updated);
-      await fetchMenu();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "No se pudo actualizar la entrada.");
     }
   };
 
@@ -580,11 +538,10 @@ export default function Dashboard() {
     setDishForm({
       name: dish.name,
       description: dish.description,
-      price: dish.price.toString(),
+      price: dish.price?.toString() ?? "",
       category_id: dish.category_id,
       image_url: dish.image_url || "",
       is_available: dish.is_available,
-      includes_entrada: dish.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(dish.category_id),
     });
     setShowAddDish(true);
   };
@@ -594,39 +551,12 @@ export default function Dashboard() {
     setDishForm({
       name: `${dish.name} (Copia)`,
       description: dish.description,
-      price: dish.price.toString(),
+      price: dish.price?.toString() ?? "",
       category_id: dish.category_id,
       image_url: dish.image_url || "",
       is_available: true,
-      includes_entrada: dish.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(dish.category_id),
     });
     setShowAddDish(true);
-  };
-
-  const quickToggleDishEntrada = async (dish: MenuItem) => {
-    const current = dish.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(dish.category_id);
-    const nextVal = !current;
-    setMenuItems((prev) => prev.map((d) => (d.id === dish.id ? { ...d, includes_entrada: nextVal } : d)));
-    try {
-      const res = await apiFetch(`/menu/${dish.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: dish.name,
-          description: dish.description,
-          price: dish.price,
-          category_id: dish.category_id,
-          image_url: dish.image_url || "",
-          is_available: dish.is_available,
-          includes_entrada: nextVal,
-        }),
-      });
-      if (!res.ok) throw new Error("No se pudo actualizar la entrada del plato.");
-      showMenuNotice(`${dish.name}: ${nextVal ? "Incluye entrada ✓" : "Sin entrada ✓"}`);
-    } catch (err) {
-      setMenuItems((prev) => prev.map((d) => (d.id === dish.id ? { ...d, includes_entrada: current } : d)));
-      alert(err instanceof Error ? err.message : "Error al actualizar plato.");
-    }
   };
 
   const quickUpdateDishPhoto = async (dish: MenuItem, newUrl: string) => {
@@ -642,7 +572,6 @@ export default function Dashboard() {
           category_id: dish.category_id,
           image_url: newUrl,
           is_available: dish.is_available,
-          includes_entrada: dish.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(dish.category_id),
         }),
       });
       if (!res.ok) throw new Error("No se pudo guardar la foto.");
@@ -719,14 +648,14 @@ export default function Dashboard() {
   const pendingReservations = reservations.filter(r => r.status === 'Pendiente').length;
 
   const openQr = () => {
-    setMenuUrl(`${window.location.origin}/#menu`);
+    setVisitUrl(`${window.location.origin}/#como-llegar`);
     setQrCopied(false);
     setShowQr(true);
   };
 
-  const copyMenuUrl = async () => {
+  const copyVisitUrl = async () => {
     try {
-      await navigator.clipboard.writeText(menuUrl);
+      await navigator.clipboard.writeText(visitUrl);
       setQrCopied(true);
       setTimeout(() => setQrCopied(false), 2000);
     } catch {
@@ -735,10 +664,10 @@ export default function Dashboard() {
   };
 
   const downloadQr = () => {
-    const canvas = document.getElementById("menu-qr-canvas") as HTMLCanvasElement | null;
+    const canvas = document.getElementById("visit-qr-canvas") as HTMLCanvasElement | null;
     if (!canvas) return;
     const link = document.createElement("a");
-    link.download = "sabor-chugurano-menu-qr.png";
+    link.download = "el-bosque-escondido-cutervo-visitas-qr.png";
     link.href = canvas.toDataURL("image/png");
     link.click();
   };
@@ -758,18 +687,18 @@ export default function Dashboard() {
   const overdueOrders = orders.filter((order) => (order.status === "Pendiente" || order.status === "Preparando") && (order.wait_minutes || 0) >= 20);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-foreground flex overflow-hidden">
+    <div className="panel-motion min-h-screen bg-zinc-950 text-foreground flex overflow-hidden">
 
       {/* Sidebar */}
-      <aside className={`${sidebarCollapsed ? "w-20" : "w-64"} shrink-0 bg-zinc-900/50 border-r border-white/5 flex-col hidden md:flex transition-[width] duration-300 ease-in-out`}>
+      <aside className={`panel-toolbar ${sidebarCollapsed ? "w-20" : "w-64"} shrink-0 bg-zinc-900/50 border-r border-white/5 flex-col hidden md:flex transition-[width] duration-300 ease-in-out`}>
         <div className={`border-b border-white/5 ${sidebarCollapsed ? "p-3 flex flex-col items-center gap-3" : "p-6"}`}>
           <div className={`flex items-center ${sidebarCollapsed ? "justify-center" : "justify-between gap-2"}`}>
             <Link href="/" className="flex items-center gap-3 group min-w-0">
               <Logo size={38} showText={false} />
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <div className="font-black tracking-wider text-sm text-white group-hover:text-amber-400 transition-colors truncate">Sabor Chugurano</div>
-                  <div className="text-[10px] text-amber-400 font-bold tracking-widest uppercase">Panel Integral</div>
+                  <div className="font-black tracking-wide text-sm text-white group-hover:text-brand-400 transition-colors truncate">{RESTAURANT_NAME}</div>
+                  <div className="text-[10px] text-brand-400 font-bold tracking-widest uppercase">Panel Integral</div>
                 </div>
               )}
             </Link>
@@ -825,7 +754,7 @@ export default function Dashboard() {
 
 
       {/* Mobile Top Bar */}
-      <header className="md:hidden fixed top-0 inset-x-0 z-40 bg-zinc-950/90 backdrop-blur-xl border-b border-white/5">
+      <header className="panel-toolbar md:hidden fixed top-0 inset-x-0 z-40 bg-zinc-950/90 backdrop-blur-xl border-b border-white/5">
         <div className="flex items-center justify-between px-4 py-3">
           <button
             onClick={() => setMobileNavOpen(true)}
@@ -836,7 +765,7 @@ export default function Dashboard() {
           </button>
           <Link href="/" className="flex items-center gap-2">
             <Logo size={30} showText={false} />
-            <span className="font-black text-sm tracking-wider text-white">SABOR CHUGURANO</span>
+            <span className="font-black text-sm leading-tight text-white">{RESTAURANT_NAME}</span>
           </Link>
           <button
             onClick={handleLogout}
@@ -865,14 +794,14 @@ export default function Dashboard() {
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{ type: "spring", damping: 28, stiffness: 300 }}
-              className="fixed top-0 left-0 bottom-0 z-50 w-72 max-w-[82vw] bg-zinc-900 border-r border-white/10 flex flex-col md:hidden"
+              className="panel-toolbar fixed top-0 left-0 bottom-0 z-50 w-72 max-w-[82vw] bg-zinc-900 border-r border-white/10 flex flex-col md:hidden"
             >
               <div className="p-6 border-b border-white/5 flex items-center justify-between gap-2">
                 <Link href="/" className="flex items-center gap-3" onClick={() => setMobileNavOpen(false)}>
                   <Logo size={38} showText={false} />
                   <div>
-                    <div className="font-black tracking-wider text-sm text-white">Sabor Chugurano</div>
-                    <div className="text-[10px] text-amber-400 font-bold tracking-widest uppercase">Panel Integral</div>
+                    <div className="font-black tracking-wide text-sm text-white">{RESTAURANT_NAME}</div>
+                    <div className="text-[10px] text-brand-400 font-bold tracking-widest uppercase">Panel Integral</div>
                   </div>
                 </Link>
                 <button
@@ -907,7 +836,7 @@ export default function Dashboard() {
         )}
       </AnimatePresence>
 
-      {/* MODAL CÓDIGO QR DE LA CARTA PÚBLICA */}
+      {/* MODAL CÓDIGO QR PARA VISITANTES */}
       <AnimatePresence>
         {showQr && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
@@ -919,7 +848,7 @@ export default function Dashboard() {
             >
               <div className="p-5 border-b border-white/10 flex justify-between items-center bg-zinc-950/60">
                 <h3 className="text-lg font-bold flex items-center gap-2">
-                  <QrCode className="w-5 h-5 text-primary" /> QR de la Carta
+                  <QrCode className="w-5 h-5 text-primary" /> QR para visitantes
                 </h3>
                 <button
                   onClick={() => setShowQr(false)}
@@ -933,24 +862,24 @@ export default function Dashboard() {
               <div className="p-6 flex flex-col items-center gap-4">
                 <div className="bg-white p-4 rounded-2xl shadow-lg">
                   <QRCodeCanvas
-                    id="menu-qr-canvas"
-                    value={menuUrl || "https://sabor-chugurano.vercel.app/#menu"}
+                    id="visit-qr-canvas"
+                    value={visitUrl}
                     size={232}
                     level="H"
                     includeMargin
                   />
                 </div>
                 <p className="text-xs text-zinc-400 text-center">
-                  El cliente escanea este código y se abre la carta digital actualizada.
+                  Escanea el código para ver la ubicación, el horario y las reservas.
                 </p>
 
                 <div className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2 text-[11px] text-zinc-400 font-mono truncate text-center">
-                  {menuUrl}
+                  {visitUrl}
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 w-full">
                   <button
-                    onClick={copyMenuUrl}
+                    onClick={copyVisitUrl}
                     className="flex items-center justify-center gap-2 px-3 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-xs font-bold transition-colors"
                   >
                     <Copy className="w-4 h-4" /> {qrCopied ? "¡Copiado!" : "Copiar enlace"}
@@ -995,7 +924,7 @@ export default function Dashboard() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <div className="panel-toolbar flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
               <button
                 onClick={fetchAllData}
                 className="flex items-center gap-2 px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-white/10 rounded-xl transition-all text-xs font-bold text-zinc-300"
@@ -1004,13 +933,13 @@ export default function Dashboard() {
                 Refrescar
               </button>
 
-              {activeTab === 'menu' && (
+              {["resumen", "reservas", "menu"].includes(activeTab) && (
                 <button
                   onClick={openQr}
                   className="flex items-center gap-2 px-4 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-white/10 rounded-xl transition-all text-xs font-bold text-zinc-200"
-                  title="Generar código QR de la carta"
+                  title="Generar código QR para visitantes"
                 >
-                  <QrCode className="w-4 h-4 text-primary" /> Código QR
+                  <QrCode className="w-4 h-4 text-primary" /> QR de visitas
                 </button>
               )}
 
@@ -1018,7 +947,7 @@ export default function Dashboard() {
                 <button
                   onClick={() => {
                     setEditingDish(null);
-                    setDishForm({ name: "", description: "", price: "", category_id: categories[0]?.id ?? 1, image_url: "", is_available: true, includes_entrada: true });
+                    setDishForm({ name: "", description: "", price: "", category_id: categories[0]?.id ?? 1, image_url: "", is_available: true });
                     setShowAddDish(true);
                   }}
                   className="flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl transition-all text-xs font-bold shadow-lg shadow-primary/20"
@@ -1066,7 +995,7 @@ export default function Dashboard() {
                 <MetricCard
                   title="En Preparación"
                   value={pendingOrders.toString()}
-                  icon={<Clock className="w-6 h-6 text-amber-400" />}
+                  icon={<Clock className="w-6 h-6 text-brand-400" />}
                   isWarning={pendingOrders > 0}
                 />
                 <MetricCard
@@ -1089,6 +1018,65 @@ export default function Dashboard() {
                 </div>
               )}
 
+              {/* Estado de Apertura y Cierre de Caja */}
+              <div className="mb-8 rounded-2xl border border-white/10 bg-zinc-900/60 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className={`p-2.5 rounded-xl border ${activeShift ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400" : "bg-zinc-800 border-white/10 text-zinc-400"}`}>
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    {cashShifts.error ? (
+                      <p className="text-sm text-amber-300 font-semibold">{cashShifts.error}</p>
+                    ) : activeShift ? (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-white">Caja abierta · Turno #{activeShift.id}</span>
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            Activa
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-400">
+                          Abierta por <span className="text-zinc-200 font-medium">{activeShift.opened_by}</span> · Fondo inicial S/ {activeShift.opening_cash.toFixed(2)} · Cobros S/ {activeShift.total.toFixed(2)} · Efectivo esperado S/ {activeShift.expected_cash.toFixed(2)}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-white">Caja cerrada</span>
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-white/10">
+                            Sin turno activo
+                          </span>
+                        </div>
+                        {lastClosedShift ? (
+                          <div className="space-y-1">
+                            <p className="text-xs text-zinc-400">
+                              Último cierre: Turno #{lastClosedShift.id} por <span className="text-zinc-200 font-medium">{lastClosedShift.closed_by || "Personal"}</span> · Cobros S/ {lastClosedShift.total.toFixed(2)}
+                            </p>
+                            {lastClosedShift.difference !== null && lastClosedShift.difference < 0 && (
+                              <p className="inline-flex flex-wrap items-center gap-1.5 text-xs font-bold text-rose-400 bg-rose-500/15 border border-rose-500/40 rounded-lg px-2.5 py-1">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  Faltante: -S/ {Math.abs(lastClosedShift.difference).toFixed(2)}
+                                  {lastClosedShift.closing_note ? ` · Justificación: ${lastClosedShift.closing_note}` : ""}
+                                </span>
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-zinc-400">No hay turnos cerrados registrados todavía.</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <Link
+                  href="/caja"
+                  className="shrink-0 px-4 py-2 rounded-xl bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 text-xs font-bold text-center transition-colors"
+                >
+                  {activeShift ? "Gestionar / Cerrar caja" : "Ir a abrir caja"}
+                </Link>
+              </div>
+
               {/* Acciones rápidas de restaurante */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-10">
                 <Link
@@ -1109,16 +1097,16 @@ export default function Dashboard() {
 
                 <Link
                   href="/cocina"
-                  className="p-6 rounded-3xl bg-zinc-900/60 border border-white/5 hover:border-amber-500/40 transition-all group flex flex-col justify-between"
+                  className="p-6 rounded-3xl bg-zinc-900/60 border border-white/5 hover:border-brand-500/40 transition-all group flex flex-col justify-between"
                 >
                   <div>
-                    <div className="w-12 h-12 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-400 mb-4 group-hover:scale-110 transition-transform">
+                    <div className="w-12 h-12 rounded-2xl bg-brand-500/10 flex items-center justify-center text-brand-400 mb-4 group-hover:scale-110 transition-transform">
                       <ChefHat className="w-6 h-6" />
                     </div>
                     <h3 className="font-bold text-lg mb-1">Panel de Cocina</h3>
                     <p className="text-zinc-400 text-xs">Ver órdenes en preparación con alerta sonora.</p>
                   </div>
-                  <div className="mt-4 text-xs font-bold text-amber-400 flex items-center gap-1">
+                  <div className="mt-4 text-xs font-bold text-brand-400 flex items-center gap-1">
                     Ver pantalla de cocina ➔
                   </div>
                 </Link>
@@ -1296,7 +1284,7 @@ export default function Dashboard() {
                             #{tbl.table_number}
                           </span>
                           <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${isLibre ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
-                              isOcupada ? "bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse" :
+                              isOcupada ? "bg-amber-500/10 text-amber-400 border border-amber-500/20 motion-safe:animate-pulse" :
                                 "bg-blue-500/20 text-blue-400 border border-blue-500/30 font-black"
                             }`}>
                             {tbl.status}
@@ -1342,91 +1330,9 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* TAB 4: GESTIÓN DE CARTA & MENÚ (Item 2) */}
+          {/* TAB 4: GESTIÓN DE LA CARTA */}
           {activeTab === 'menu' && (
             <div className="space-y-6">
-              {/* Control Rápido de Hoy: Entradas y Menú del Día */}
-              <div className="bg-zinc-900/70 border border-amber-500/30 rounded-3xl p-4 sm:p-5 backdrop-blur-md space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-black text-white flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-amber-400" />
-                      Control Rápido de Hoy: Entradas y Menú del Día
-                    </h3>
-                    <p className="text-xs text-zinc-400 mt-0.5">
-                      Toca cualquier entrada o plato del Menú del Día para activarlo o marcarlo agotado al instante.
-                    </p>
-                  </div>
-                  <Link
-                    href="/menu-diario"
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" /> Pizarra Menú del Día
-                  </Link>
-                </div>
-
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mr-1">
-                      Entradas:
-                    </span>
-                    {(normalizarEntradas(dailyMenuHoy).length > 0
-                      ? normalizarEntradas(dailyMenuHoy)
-                      : [
-                          { nombre: "Sopa del Día", disponible: true },
-                          { nombre: "Papa a la Huancaína", disponible: true },
-                        ]
-                    ).map((ent) => (
-                      <button
-                        key={ent.nombre}
-                        type="button"
-                        onClick={() => toggleEntradaHoy(ent)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-2 cursor-pointer ${
-                          ent.disponible
-                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
-                            : "bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30"
-                        }`}
-                      >
-                        <span>{ent.nombre}</span>
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                          ent.disponible ? "bg-emerald-500 text-zinc-950" : "bg-rose-500 text-white"
-                        }`}>
-                          {ent.disponible ? "Disponible" : "AGOTADA"}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {menuDiaItems.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/5">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mr-1">
-                        Menú del Día:
-                      </span>
-                      {menuDiaItems.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => toggleDishAvailability(m.id, m.is_available)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-2 cursor-pointer ${
-                            m.is_available
-                              ? "bg-amber-500/15 text-amber-200 border-amber-500/40 hover:bg-amber-500/25"
-                              : "bg-zinc-950/70 text-zinc-400 border-white/10 hover:border-white/25 line-through"
-                          }`}
-                          title={m.is_available ? "Clic para marcar agotado hoy" : "Clic para activar hoy"}
-                        >
-                          <span>{m.name}</span>
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                            m.is_available ? "bg-emerald-500 text-zinc-950" : "bg-zinc-800 text-zinc-400"
-                          }`}>
-                            S/ {m.price.toFixed(0)}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
               {/* Modal rápido de Foto en 1 clic */}
               <AnimatePresence>
                 {photoPickerDish && (
@@ -1447,7 +1353,7 @@ export default function Dashboard() {
                       <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
                         <div>
                           <h3 className="text-base font-black text-white">
-                            Foto para: <span className="text-amber-400">{photoPickerDish.name}</span>
+                            Foto para: <span className="text-brand-400">{photoPickerDish.name}</span>
                           </h3>
                           <p className="text-xs text-zinc-400">
                             Elige de la galería en 1 clic o sube una fotografía desde tu PC / celular.
@@ -1474,8 +1380,8 @@ export default function Dashboard() {
                             onChange={handleQuickPhotoFile}
                           />
                         </label>
-                        <label className="flex items-center justify-center gap-2 px-4 py-3 bg-zinc-950 hover:bg-zinc-800 border border-dashed border-amber-500/30 hover:border-amber-400 rounded-xl cursor-pointer transition text-xs font-bold text-amber-300">
-                          <Camera className="w-4 h-4 text-amber-400 shrink-0" />
+                        <label className="flex items-center justify-center gap-2 px-4 py-3 bg-zinc-950 hover:bg-zinc-800 border border-dashed border-brand-500/30 hover:border-brand-400 rounded-xl cursor-pointer transition text-xs font-bold text-brand-300">
+                          <Camera className="w-4 h-4 text-brand-400 shrink-0" />
                           <span>{isSavingQuickPhoto ? "Guardando..." : "Tomar foto (Cámara)"}</span>
                           <input
                             type="file"
@@ -1501,8 +1407,8 @@ export default function Dashboard() {
                                 onClick={() => quickUpdateDishPhoto(photoPickerDish, foto.url)}
                                 className={`group relative rounded-xl overflow-hidden border transition cursor-pointer ${
                                   active
-                                    ? "border-amber-400 ring-2 ring-amber-400/60"
-                                    : "border-white/10 hover:border-amber-400/60"
+                                    ? "border-brand-400 ring-2 ring-brand-400/60"
+                                    : "border-white/10 hover:border-brand-400/60"
                                 }`}
                               >
                                 <img
@@ -1563,7 +1469,7 @@ export default function Dashboard() {
                           value={dishForm.name}
                           onChange={(e) => setDishForm({ ...dishForm, name: e.target.value })}
                           className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary"
-                          placeholder="Ej. Parihuela Mixta"
+                          placeholder="Nombre del plato"
                         />
                       </div>
 
@@ -1571,13 +1477,14 @@ export default function Dashboard() {
                         <label className="block text-xs font-semibold text-zinc-400 mb-1.5">Precio (S/)</label>
                         <input
                           type="number"
-                          step="0.50"
-                          required
+                          step="0.01"
+                          min="0"
                           value={dishForm.price}
                           onChange={(e) => setDishForm({ ...dishForm, price: e.target.value })}
                           className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary"
-                          placeholder="35.00"
+                          placeholder="Pendiente"
                         />
+                        <p className="mt-1.5 text-xs text-zinc-400">Deja el precio vacío para mostrar «Consultar precio». Usa 0 para una cortesía de la casa.</p>
                       </div>
 
                       <div>
@@ -1589,7 +1496,6 @@ export default function Dashboard() {
                             setDishForm({
                               ...dishForm,
                               category_id: catId,
-                              includes_entrada: editingDish ? dishForm.includes_entrada : categoriaIncluyeEntradaPorDefecto(catId),
                             });
                           }}
                           className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary"
@@ -1607,21 +1513,9 @@ export default function Dashboard() {
                           onChange={(e) => setDishForm({ ...dishForm, is_available: e.target.value === "true" })}
                           className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary"
                         >
-                          <option value="true">Disponible en Menú</option>
+                          <option value="true">Disponible en carta</option>
                           <option value="false">Agotado / No disponible</option>
                         </select>
-                      </div>
-
-                      <div className="md:col-span-2">
-                        <label className="flex items-center gap-2.5 cursor-pointer bg-zinc-950/70 border border-white/10 rounded-xl px-4 py-2.5 text-xs font-semibold text-zinc-200">
-                          <input
-                            type="checkbox"
-                            checked={dishForm.includes_entrada}
-                            onChange={(e) => setDishForm({ ...dishForm, includes_entrada: e.target.checked })}
-                            className="w-4 h-4 accent-amber-500 rounded"
-                          />
-                          <span>Este plato incluye Entrada a elección (Sopa / Huancaína / Entrada del día)</span>
-                        </label>
                       </div>
 
                       <div className="md:col-span-2">
@@ -1631,7 +1525,7 @@ export default function Dashboard() {
                           value={dishForm.description}
                           onChange={(e) => setDishForm({ ...dishForm, description: e.target.value })}
                           className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-primary"
-                          placeholder="Pescado del día, mariscos selectos, ají panca y cilantro fresco..."
+                          placeholder="Ingredientes y acompañamientos"
                         />
                       </div>
 
@@ -1696,8 +1590,8 @@ export default function Dashboard() {
                                     onChange={handleDishImageUpload}
                                   />
                                 </label>
-                                <label className="flex items-center justify-center gap-2 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 border border-dashed border-amber-500/30 hover:border-amber-400 rounded-xl cursor-pointer transition-all text-xs font-bold text-amber-300">
-                                  <Camera className="w-4 h-4 text-amber-400 shrink-0" />
+                                <label className="flex items-center justify-center gap-2 px-4 py-3 bg-zinc-900 hover:bg-zinc-800 border border-dashed border-brand-500/30 hover:border-brand-400 rounded-xl cursor-pointer transition-all text-xs font-bold text-brand-300">
+                                  <Camera className="w-4 h-4 text-brand-400 shrink-0" />
                                   <span>{isUploadingDishImg ? "Procesando..." : "Tomar foto (Cámara)"}</span>
                                   <input
                                     type="file"
@@ -1727,7 +1621,7 @@ export default function Dashboard() {
                                       title={foto.label}
                                       className={`group/img relative rounded-xl overflow-hidden border transition text-left cursor-pointer ${
                                         selected
-                                          ? "border-amber-400 ring-2 ring-amber-400/50"
+                                          ? "border-brand-400 ring-2 ring-brand-400/50"
                                           : "border-white/10 hover:border-white/30"
                                       }`}
                                     >
@@ -1793,7 +1687,7 @@ export default function Dashboard() {
                 )}
 
                 {dirtyPriceItems.length > 0 && (
-                  <div className="sticky top-2 z-20 px-4 py-3 rounded-2xl bg-amber-500 text-zinc-950 flex flex-wrap items-center justify-between gap-3 shadow-xl shadow-amber-500/20">
+                  <div className="sticky top-2 z-20 px-4 py-3 rounded-2xl bg-brand-500 text-zinc-950 flex flex-wrap items-center justify-between gap-3 shadow-xl shadow-brand-500/20">
                     <div className="text-xs font-black">
                       Tienes {dirtyPriceItems.length} {dirtyPriceItems.length === 1 ? "precio modificado" : "precios modificados"} sin guardar
                     </div>
@@ -1809,7 +1703,7 @@ export default function Dashboard() {
                         type="button"
                         disabled={isBatchSavingPrices}
                         onClick={saveAllDraftPrices}
-                        className="px-4 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-amber-400 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        className="px-4 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-brand-400 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                       >
                         <Save className="w-3.5 h-3.5" />
                         {isBatchSavingPrices ? "Guardando..." : `Guardar todos (${dirtyPriceItems.length})`}
@@ -1840,7 +1734,7 @@ export default function Dashboard() {
                             <X className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                        <span className="text-[10px] font-bold text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-full">
                           {filteredMenuItems.length} platos
                         </span>
                       </div>
@@ -1886,8 +1780,8 @@ export default function Dashboard() {
                             onClick={() => setMenuStatusFilter("no_photo")}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                               menuStatusFilter === "no_photo"
-                                ? "bg-amber-500 text-zinc-950"
-                                : "text-amber-300 hover:text-amber-200"
+                                ? "bg-brand-500 text-zinc-950"
+                                : "text-brand-300 hover:text-brand-200"
                             }`}
                           >
                             📷 Sin foto ({menuStats.noPhoto})
@@ -1902,7 +1796,7 @@ export default function Dashboard() {
                           onClick={() => setMenuViewMode("table")}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer ${
                             menuViewMode === "table"
-                              ? "bg-amber-500 text-zinc-950"
+                              ? "bg-brand-500 text-zinc-950"
                               : "text-zinc-400 hover:text-white"
                           }`}
                         >
@@ -1913,7 +1807,7 @@ export default function Dashboard() {
                           onClick={() => setMenuViewMode("cards")}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer ${
                             menuViewMode === "cards"
-                              ? "bg-amber-500 text-zinc-950"
+                              ? "bg-brand-500 text-zinc-950"
                               : "text-zinc-400 hover:text-white"
                           }`}
                         >
@@ -1930,7 +1824,7 @@ export default function Dashboard() {
                       onClick={() => setMenuCatFilter("all")}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                         menuCatFilter === "all"
-                          ? "bg-amber-500 text-zinc-950 shadow-md shadow-amber-500/20"
+                          ? "bg-brand-500 text-zinc-950 shadow-md shadow-brand-500/20"
                           : "bg-zinc-950 text-zinc-400 hover:text-white border border-white/10"
                       }`}
                     >
@@ -1945,7 +1839,7 @@ export default function Dashboard() {
                           onClick={() => setMenuCatFilter(c.id)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                             menuCatFilter === c.id
-                              ? "bg-amber-500 text-zinc-950 shadow-md shadow-amber-500/20"
+                              ? "bg-brand-500 text-zinc-950 shadow-md shadow-brand-500/20"
                               : "bg-zinc-950 text-zinc-400 hover:text-white border border-white/10"
                           }`}
                         >
@@ -1956,7 +1850,11 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {filteredMenuItems.length === 0 ? (
+                {menuItems.length === 0 ? (
+                  <p className="rounded-2xl border border-white/5 bg-zinc-950/60 px-4 py-12 text-center text-sm text-zinc-400">
+                    Todavía no hay platos en la carta. Usa Nuevo Plato para agregar el primero.
+                  </p>
+                ) : filteredMenuItems.length === 0 ? (
                   <div className="text-center py-12 bg-zinc-950/60 border border-white/5 rounded-2xl space-y-3">
                     <p className="text-xs text-zinc-400">
                       No hay platos que coincidan con los filtros actuales.
@@ -1968,7 +1866,7 @@ export default function Dashboard() {
                         setMenuCatFilter("all");
                         setMenuStatusFilter("all");
                       }}
-                      className="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 font-bold text-xs cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-brand-500 text-zinc-950 font-bold text-xs cursor-pointer"
                     >
                       Mostrar toda la carta
                     </button>
@@ -1977,20 +1875,19 @@ export default function Dashboard() {
                   <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {filteredMenuItems.map((dish) => {
                       const cat = categories.find((c) => c.id === dish.category_id)?.name || "General";
-                      const llevaEntrada = dish.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(dish.category_id);
-                      const draftVal = draftPrices[dish.id] ?? dish.price.toFixed(2);
+                      const draftVal = draftPrices[dish.id] ?? dish.price?.toFixed(2) ?? "";
                       const parsedDraft = parseFloat(draftVal);
                       const isPriceDirty =
                         draftPrices[dish.id] !== undefined &&
                         !Number.isNaN(parsedDraft) &&
-                        parsedDraft > 0 &&
-                        Math.abs(parsedDraft - dish.price) > 0.001;
+                        parsedDraft >= 0 &&
+                        Number(parsedDraft.toFixed(2)) !== dish.price;
                       return (
                         <div
                           key={dish.id}
                           className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition ${
                             dish.is_available
-                              ? "bg-zinc-950/80 border-white/10 hover:border-amber-500/40"
+                              ? "bg-zinc-950/80 border-white/10 hover:border-brand-500/40"
                               : "bg-zinc-950/40 border-rose-500/25 opacity-80"
                           }`}
                         >
@@ -1999,7 +1896,7 @@ export default function Dashboard() {
                               type="button"
                               onClick={() => setPhotoPickerDish(dish)}
                               title="Clic para cambiar foto"
-                              className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-800 border border-white/10 hover:border-amber-400 flex items-center justify-center relative shrink-0 group cursor-pointer"
+                              className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-800 border border-white/10 hover:border-brand-400 flex items-center justify-center relative shrink-0 group cursor-pointer"
                             >
                               {dish.image_url ? (
                                 <img
@@ -2008,7 +1905,7 @@ export default function Dashboard() {
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="flex flex-col items-center text-amber-400">
+                                <div className="flex flex-col items-center text-brand-400">
                                   <Camera className="w-4 h-4" />
                                   <span className="text-[9px] font-bold">+ Foto</span>
                                 </div>
@@ -2023,18 +1920,6 @@ export default function Dashboard() {
                                 <span className="px-2 py-0.5 bg-zinc-800 rounded-md text-[10px] font-medium text-zinc-300 whitespace-nowrap">
                                   {cat}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => quickToggleDishEntrada(dish)}
-                                  title="Clic para activar o quitar Entrada incluida"
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap border transition cursor-pointer ${
-                                    llevaEntrada
-                                      ? "bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
-                                      : "bg-zinc-900 text-zinc-500 border-white/5 hover:text-zinc-300"
-                                  }`}
-                                >
-                                  {llevaEntrada ? "✓ Entrada" : "Sin entrada"}
-                                </button>
                               </div>
                             </div>
                           </div>
@@ -2047,8 +1932,10 @@ export default function Dashboard() {
                                 </span>
                                 <input
                                   type="number"
-                                  step="0.50"
-                                  min="0.50"
+                                  step="0.01"
+                                  min="0"
+                                  placeholder="Pendiente"
+                                  aria-label={`Precio de ${dish.name}`}
                                   value={draftVal}
                                   onChange={(e) =>
                                     setDraftPrices((prev) => ({ ...prev, [dish.id]: e.target.value }))
@@ -2067,7 +1954,7 @@ export default function Dashboard() {
                                   }}
                                   className={`w-20 pl-6 pr-1.5 py-1.5 rounded-xl text-xs font-black focus:outline-none ${
                                     isPriceDirty
-                                      ? "bg-amber-500/15 border border-amber-400 text-amber-300"
+                                      ? "bg-brand-500/15 border border-brand-400 text-brand-300"
                                       : "bg-zinc-900 border border-white/10 text-primary"
                                   }`}
                                 />
@@ -2100,7 +1987,7 @@ export default function Dashboard() {
                               <button
                                 type="button"
                                 onClick={() => duplicateDish(dish)}
-                                className="p-1.5 text-zinc-400 hover:text-amber-300 hover:bg-white/5 rounded-lg cursor-pointer"
+                                className="p-1.5 text-zinc-400 hover:text-brand-300 hover:bg-white/5 rounded-lg cursor-pointer"
                                 title="Duplicar plato"
                               >
                                 <Copy className="w-3.5 h-3.5" />
@@ -2134,7 +2021,7 @@ export default function Dashboard() {
                         <tr className="border-b border-white/5 text-[11px] uppercase tracking-wider text-zinc-500">
                           <th className="pb-3 px-3 font-semibold w-16">Foto</th>
                           <th className="pb-3 px-3 font-semibold">Plato</th>
-                          <th className="pb-3 px-3 font-semibold">Categoría / Entrada</th>
+                          <th className="pb-3 px-3 font-semibold">Categoría</th>
                           <th className="pb-3 px-3 font-semibold">Precio rápido (S/)</th>
                           <th className="pb-3 px-3 font-semibold">Disponibilidad (1 clic)</th>
                           <th className="pb-3 px-3 font-semibold text-right">Acciones</th>
@@ -2143,14 +2030,13 @@ export default function Dashboard() {
                       <tbody className="divide-y divide-white/5 text-sm">
                         {filteredMenuItems.map((dish) => {
                           const cat = categories.find(c => c.id === dish.category_id)?.name || "General";
-                          const llevaEntrada = dish.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(dish.category_id);
-                          const draftVal = draftPrices[dish.id] ?? dish.price.toFixed(2);
+                          const draftVal = draftPrices[dish.id] ?? dish.price?.toFixed(2) ?? "";
                           const parsedDraft = parseFloat(draftVal);
                           const isPriceDirty =
                             draftPrices[dish.id] !== undefined &&
                             !Number.isNaN(parsedDraft) &&
-                            parsedDraft > 0 &&
-                            Math.abs(parsedDraft - dish.price) > 0.001;
+                            parsedDraft >= 0 &&
+                            Number(parsedDraft.toFixed(2)) !== dish.price;
                           return (
                             <tr key={dish.id} className="hover:bg-white/5 transition-colors">
                               <td className="py-2.5 px-3">
@@ -2158,7 +2044,7 @@ export default function Dashboard() {
                                   type="button"
                                   onClick={() => setPhotoPickerDish(dish)}
                                   title="Clic para cambiar foto al instante"
-                                  className="w-12 h-12 rounded-2xl overflow-hidden bg-zinc-800 border border-white/10 hover:border-amber-400 flex items-center justify-center relative shadow-md group cursor-pointer"
+                                  className="w-12 h-12 rounded-2xl overflow-hidden bg-zinc-800 border border-white/10 hover:border-brand-400 flex items-center justify-center relative shadow-md group cursor-pointer"
                                 >
                                   {dish.image_url ? (
                                     <img
@@ -2167,7 +2053,7 @@ export default function Dashboard() {
                                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                                     />
                                   ) : (
-                                    <div className="flex flex-col items-center text-amber-400">
+                                    <div className="flex flex-col items-center text-brand-400">
                                       <Camera className="w-4 h-4" />
                                       <span className="text-[8px] font-bold">Foto</span>
                                     </div>
@@ -2183,18 +2069,6 @@ export default function Dashboard() {
                                   <span className="px-2.5 py-1 bg-zinc-800 rounded-lg text-xs font-medium border border-white/5 whitespace-nowrap">
                                     {cat}
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => quickToggleDishEntrada(dish)}
-                                    title="Clic para activar o quitar Entrada incluida"
-                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap transition cursor-pointer ${
-                                      llevaEntrada
-                                        ? "bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
-                                        : "bg-zinc-900 text-zinc-500 border-white/10 hover:text-zinc-300"
-                                    }`}
-                                  >
-                                    {llevaEntrada ? "✓ Entrada" : "Sin entrada"}
-                                  </button>
                                 </div>
                               </td>
                               <td className="py-2.5 px-3">
@@ -2205,8 +2079,10 @@ export default function Dashboard() {
                                     </span>
                                     <input
                                       type="number"
-                                      step="0.50"
-                                      min="0.50"
+                                      step="0.01"
+                                      min="0"
+                                      placeholder="Pendiente"
+                                      aria-label={`Precio de ${dish.name}`}
                                       value={draftVal}
                                       onChange={(e) =>
                                         setDraftPrices((prev) => ({ ...prev, [dish.id]: e.target.value }))
@@ -2225,7 +2101,7 @@ export default function Dashboard() {
                                       }}
                                       className={`w-24 pl-7 pr-2 py-1.5 rounded-xl text-xs font-black focus:outline-none transition ${
                                         isPriceDirty
-                                          ? "bg-amber-500/15 border border-amber-400 text-amber-300"
+                                          ? "bg-brand-500/15 border border-brand-400 text-brand-300"
                                           : "bg-zinc-950 border border-white/10 text-primary focus:border-primary"
                                       }`}
                                       title="Edita el precio directo y presiona Enter"
@@ -2264,7 +2140,7 @@ export default function Dashboard() {
                                   <button
                                     type="button"
                                     onClick={() => duplicateDish(dish)}
-                                    className="p-2 text-zinc-400 hover:text-amber-300 hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
+                                    className="p-2 text-zinc-400 hover:text-brand-300 hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
                                     title="Duplicar plato"
                                   >
                                     <Copy className="w-4 h-4" />
@@ -2382,12 +2258,12 @@ export default function Dashboard() {
                   <div className="text-2xl font-black">{reservations.length}</div>
                 </div>
 
-                <div className="p-5 bg-zinc-900/60 border border-amber-500/20 rounded-2xl backdrop-blur-md">
+                <div className="p-5 bg-zinc-900/60 border border-brand-500/20 rounded-2xl backdrop-blur-md">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-xs uppercase font-bold text-amber-400">Por Confirmar</span>
                     <Clock className="w-5 h-5 text-amber-400" />
                   </div>
-                  <div className="text-2xl font-black text-amber-400">
+                  <div className="text-2xl font-black text-brand-400">
                     {reservations.filter(r => r.status === 'Pendiente').length}
                   </div>
                 </div>
@@ -2464,7 +2340,7 @@ export default function Dashboard() {
                             const cleanDate = (res.reservation_date || "").split("T")[0];
                             const cleanPhone = custPhone.replace(/\D/g, "");
                             const whatsappUrl = `https://wa.me/51${cleanPhone}?text=${encodeURIComponent(
-                              `¡Hola ${custName}! Te saludamos de Sabor Chugurano sobre tu reserva del día ${cleanDate} a las ${res.reservation_time}.`
+                              `¡Hola ${custName}! Te saludamos de ${RESTAURANT_NAME} sobre tu reserva del día ${cleanDate} a las ${res.reservation_time}.`
                             )}`;
 
 
@@ -2483,7 +2359,7 @@ export default function Dashboard() {
                                     {cleanDate}
                                   </div>
                                   <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-1">
-                                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                                    <Clock className="w-3.5 h-3.5 text-brand-400" />
                                     {res.reservation_time}
                                   </div>
                                 </td>
@@ -2520,8 +2396,8 @@ export default function Dashboard() {
 
                                 <td className="py-4 px-4 max-w-xs">
                                   {custNotes ? (
-                                    <div className="text-xs text-amber-300/90 bg-amber-500/10 px-2.5 py-1.5 rounded-lg border border-amber-500/20 line-clamp-2">
-                                      "{custNotes}"
+                                    <div className="text-xs text-brand-300/90 bg-brand-500/10 px-2.5 py-1.5 rounded-lg border border-brand-500/20 line-clamp-2">
+                                      &quot;{custNotes}&quot;
                                     </div>
                                   ) : (
                                     <span className="text-xs text-zinc-600 italic">Ninguna</span>
@@ -2579,11 +2455,11 @@ export default function Dashboard() {
           {/* TAB 6: CONFIGURACIÓN */}
           {activeTab === 'configuracion' && (
             <div className="max-w-2xl bg-zinc-900/40 border border-white/5 rounded-3xl p-8 backdrop-blur-md">
-              <h3 className="text-xl font-bold mb-6 border-b border-white/10 pb-4">Preferencias de Sabor Chugurano</h3>
+              <h3 className="text-xl font-bold mb-6 border-b border-white/10 pb-4">Preferencias de {RESTAURANT_NAME}</h3>
               <div className="space-y-6">
                 <div>
                   <label className="block text-xs font-semibold mb-2 text-zinc-400">Nombre del Restaurante</label>
-                  <input type="text" defaultValue="Sabor Chugurano" className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-primary" />
+                  <input type="text" defaultValue={RESTAURANT_NAME} className="w-full bg-zinc-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-primary" />
                 </div>
 
                 <div>
@@ -2657,8 +2533,8 @@ export default function Dashboard() {
                             Precio unitario: S/ {item.unit_price.toFixed(2)}
                           </div>
                           {item.notes && (
-                            <div className="text-xs text-amber-300 mt-2 bg-amber-500/10 p-2 rounded-lg border border-amber-500/20 italic">
-                              Nota: "{item.notes}"
+                            <div className="text-xs text-brand-300 mt-2 bg-brand-500/10 p-2 rounded-lg border border-brand-500/20 italic">
+                              Nota: &quot;{item.notes}&quot;
                             </div>
                           )}
                         </div>
@@ -2734,12 +2610,21 @@ function DashboardNav({ activeTab, onSelect, pendingReservations, collapsed = fa
         </span>
         {!collapsed && pendingReservations > 0 && (
           <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-            activeTab === 'reservas' ? 'bg-black/25 text-white' : 'bg-amber-500/20 text-amber-400'
+            activeTab === 'reservas' ? 'bg-black/25 text-white' : 'bg-brand-500/20 text-brand-400'
           }`}>
             {pendingReservations}
           </span>
         )}
       </button>
+
+      <Link
+        href="/cocina"
+        title="Cocina"
+        aria-label="Cocina"
+        className={tabClass("cocina")}
+      >
+        <ChefHat className="w-5 h-5 shrink-0" /> {!collapsed && "Cocina"}
+      </Link>
 
       <Link
         href="/caja"
@@ -2759,32 +2644,17 @@ function DashboardNav({ activeTab, onSelect, pendingReservations, collapsed = fa
         href="/facturacion"
         onClick={() => onSelect("facturacion")}
         title="Facturación"
-        className={`w-full flex items-center rounded-xl transition-all font-medium text-sm text-amber-400 hover:bg-amber-500/10 border border-amber-500/20 ${
+        className={`w-full flex items-center rounded-xl transition-all font-medium text-sm text-brand-400 hover:bg-brand-500/10 border border-brand-500/20 ${
           collapsed ? "justify-center px-2 py-3" : "justify-between px-4 py-3"
         }`}
       >
         <span className={`flex items-center ${collapsed ? "" : "gap-3"}`}>
           <ReceiptText className="w-5 h-5 shrink-0" /> {!collapsed && "Facturación"}
         </span>
-        {!collapsed && <span className="text-xs bg-amber-500/20 px-2 py-0.5 rounded-full font-bold">SUNAT</span>}
       </Link>
 
-      <Link
-        href="/menu-diario"
-        onClick={() => onSelect("menu-diario")}
-        title="Menú del Día"
-        className={`w-full flex items-center rounded-xl transition-all font-medium text-sm text-amber-300 hover:bg-amber-500/10 border border-amber-500/20 ${
-          collapsed ? "justify-center px-2 py-3" : "justify-between px-4 py-3"
-        }`}
-      >
-        <span className={`flex items-center ${collapsed ? "" : "gap-3"}`}>
-          <Calendar className="w-5 h-5 shrink-0" /> {!collapsed && "Menú del Día"}
-        </span>
-        {!collapsed && <span className="text-xs bg-amber-500/20 px-2 py-0.5 rounded-full font-bold">S/ 10</span>}
-      </Link>
-
-      <button onClick={() => onSelect("menu")} className={tabClass("menu")} title="Carta & Menú">
-        <BookOpen className="w-5 h-5 shrink-0" /> {!collapsed && "Carta & Menú"}
+      <button onClick={() => onSelect("menu")} className={tabClass("menu")} title="Carta">
+        <BookOpen className="w-5 h-5 shrink-0" /> {!collapsed && "Carta"}
       </button>
 
       <button onClick={() => onSelect("personal")} className={tabClass("personal")} title="Personal">

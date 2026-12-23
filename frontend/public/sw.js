@@ -1,8 +1,8 @@
-// Service Worker de Sabor Chugurano (PWA)
+// Service worker de El Bosque Escondido Cutervo.
 // Estrategia conservadora: nunca cachea la API para mantener los datos
 // siempre frescos; solo guarda imágenes/íconos y fuentes en caché.
 
-const STATIC_CACHE = "sc-static-v2";
+const STATIC_CACHE = "bosque-escondido-estaticos-v1";
 
 self.addEventListener("install", () => {
   self.skipWaiting();

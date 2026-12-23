@@ -1,8 +1,10 @@
 "use client";
 
+import { RESTAURANT_ADDRESS, RESTAURANT_NAME } from "@/lib/branding";
 import { apiFetch } from "@/lib/api";
+import { useCashShifts } from "@/lib/cashShifts";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   ReceiptText,
@@ -24,6 +26,8 @@ import {
 import Logo from "@/components/Logo";
 import {
   Cliente,
+  COMPROBANTES,
+  type TipoComprobante,
   Venta,
   DetalleVenta,
   obtenerClientes,
@@ -44,7 +48,7 @@ type PagoSplit = {
 };
 
 type TicketData = {
-  tipoComprobante: "boleta" | "factura";
+  tipoComprobante: TipoComprobante;
   serie: string;
   numero: string;
   fecha: string;
@@ -65,31 +69,30 @@ function TicketComprobante({ data }: { data: TicketData }) {
   return (
     <div className="bg-white text-zinc-900 rounded-2xl p-6 shadow-2xl font-mono text-xs border border-zinc-300 print:rounded-none print:border-0 print:p-0 print:shadow-none print:w-[72mm]">
       <div className="text-center pb-4 border-b border-dashed border-zinc-400">
-        <div className="w-16 h-16 mx-auto mb-2 relative print:w-12 print:h-12">
+        <div className="w-20 h-20 mx-auto mb-2 print:w-16 print:h-16">
           <img
-            src="/images/logo_sabor_chugurano.png"
-            alt="Logo"
-            className="w-full h-full object-contain rounded-full"
+            src="/images/logo.png"
+            alt=""
+            className="w-full h-full object-contain"
           />
         </div>
-        <h2 className="font-bold text-base tracking-wider uppercase">SABOR CHUGURANO</h2>
-        <p className="text-[10px] text-zinc-600">RESTAURANTE Y EVENTOS E.I.R.L.</p>
-        <p className="text-[10px] text-zinc-600">RUC: 20601234567</p>
-        <p className="text-[10px] text-zinc-600">Av. Principal 123 - Centro Gastronómico</p>
-        <p className="text-[10px] text-zinc-600">Tel: (01) 987-654-321</p>
+        <h2 className="font-bold text-base">{RESTAURANT_NAME}</h2>
+        <p className="text-[10px] text-zinc-600">{RESTAURANT_ADDRESS}</p>
       </div>
 
       <div className="py-3 border-b border-dashed border-zinc-400 space-y-1">
         <div className="font-bold text-center text-sm uppercase">
-          {data.tipoComprobante === "boleta" ? "BOLETA DE VENTA ELECTRÓNICA" : "FACTURA ELECTRÓNICA"}
+          {COMPROBANTES[data.tipoComprobante].nombre}
         </div>
         <div className="text-center font-bold">
-          {data.serie} - {data.numero}
+          {data.numero ? `${data.serie} - ${data.numero}` : "Vista previa"}
         </div>
         <div className="pt-2 text-[10px] space-y-0.5 text-zinc-700">
           <div>FECHA: {data.fecha}</div>
           <div>CLIENTE: {data.clienteNombre}</div>
-          <div>{data.tipoComprobante === "boleta" ? "DNI" : "RUC"}: {data.clienteDocumento || "-"}</div>
+          {data.tipoComprobante !== "simple" && data.clienteDocumento && (
+            <div>{data.tipoComprobante === "factura" ? "RUC" : "DNI"}: {data.clienteDocumento}</div>
+          )}
           {data.clienteDireccion && <div>DIR: {data.clienteDireccion}</div>}
           <div>FORMA PAGO: {data.metodoPago}</div>
           {data.pagos && data.pagos.length > 1 && (
@@ -135,14 +138,18 @@ function TicketComprobante({ data }: { data: TicketData }) {
       </div>
 
       <div className="py-3 border-b border-dashed border-zinc-400 text-[11px] space-y-1">
-        <div className="flex justify-between">
-          <span>OP. GRAVADA:</span>
-          <span>S/ {data.subtotal.toFixed(2)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span>I.G.V. (18%):</span>
-          <span>S/ {data.igv.toFixed(2)}</span>
-        </div>
+        {data.tipoComprobante !== "simple" && (
+          <>
+            <div className="flex justify-between">
+              <span>OP. GRAVADA:</span>
+              <span>S/ {data.subtotal.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>I.G.V. (18%):</span>
+              <span>S/ {data.igv.toFixed(2)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between font-bold text-sm pt-1 border-t border-zinc-300">
           <span>IMPORTE TOTAL:</span>
           <span>S/ {data.total.toFixed(2)}</span>
@@ -150,8 +157,7 @@ function TicketComprobante({ data }: { data: TicketData }) {
       </div>
 
       <div className="pt-4 text-center space-y-1 text-[9px] text-zinc-500">
-        <p>Representación impresa del Comprobante Electrónico</p>
-        <p>Autorizado mediante resolución SUNAT</p>
+        <p>Registro interno de venta</p>
         <p className="font-bold text-zinc-800">¡Gracias por su preferencia!</p>
       </div>
     </div>
@@ -159,14 +165,20 @@ function TicketComprobante({ data }: { data: TicketData }) {
 }
 
 export default function FacturacionPage() {
+  const cashShifts = useCashShifts();
+  const activeShift = cashShifts.data?.active;
+  const [savingSale, setSavingSale] = useState(false);
+  const saleRequest = useRef("");
   const [tab, setTab] = useState<TabType>("emitir");
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [menuItems, setMenuItems] = useState<{ id: number; name: string; price: number }[]>([]);
 
   // Estados para nuevo comprobante
-  const [tipoComprobante, setTipoComprobante] = useState<"boleta" | "factura">("boleta");
-  const [serie, setSerie] = useState("B001");
+  const [tipoComprobante, setTipoComprobante] = useState<TipoComprobante>("simple");
+  const comprobante = COMPROBANTES[tipoComprobante];
+  const esSimple = tipoComprobante === "simple";
+  const serie = comprobante.serie;
   const [documentoNumero, setDocumentoNumero] = useState("");
   const [clienteNombre, setClienteNombre] = useState("");
   const [clienteDireccion, setClienteDireccion] = useState("");
@@ -175,9 +187,7 @@ export default function FacturacionPage() {
   const [errorDoc, setErrorDoc] = useState<string | null>(null);
 
   // Items del comprobante en emisión
-  const [items, setItems] = useState<DetalleVenta[]>([
-    { producto_id: 1, nombre: "Menú del Día (Inc. Entrada)", cantidad: 1, precio_unitario: 10.0, subtotal: 10.0 }
-  ]);
+  const [items, setItems] = useState<DetalleVenta[]>([]);
 
   // Pago simple o híbrido (varios métodos con montos)
   const [pagos, setPagos] = useState<PagoSplit[]>([{ method: "Efectivo", amount: "" }]);
@@ -224,45 +234,20 @@ export default function FacturacionPage() {
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (cancelado) return;
-        if (Array.isArray(data) && data.length > 0) {
-          setMenuItems(data.map((d: any) => ({ id: d.id, name: d.name, price: Number(d.price) })));
-        } else {
-          // Fallback
-          setMenuItems([
-            { id: 1, name: "Menú del Día - Costilla Dorada", price: 10.0 },
-            { id: 2, name: "Menú del Día - Seco de Pollo", price: 10.0 },
-            { id: 3, name: "Ceviche Mixto", price: 25.0 },
-            { id: 4, name: "Chicharrón de Pota", price: 14.0 },
-            { id: 5, name: "Chaufa de Mariscos", price: 20.0 },
-            { id: 6, name: "Jarra Chicha Morada 1L", price: 10.0 },
-          ]);
+        if (Array.isArray(data)) {
+          setMenuItems(data.filter((dish) => dish.is_available && dish.price > 0).map(({ id, name, price }) => ({ id, name, price })));
         }
       })
-      .catch(() => {
-        if (cancelado) return;
-        setMenuItems([
-          { id: 1, name: "Menú del Día - Costilla Dorada", price: 10.0 },
-          { id: 2, name: "Menú del Día - Seco de Pollo", price: 10.0 },
-          { id: 3, name: "Ceviche Mixto", price: 25.0 },
-        ]);
-      });
+      .catch(() => { if (!cancelado) setMenuItems([]); });
 
     return () => {
       cancelado = true;
     };
   }, []);
 
-  // Actualizar serie según tipo
-  useEffect(() => {
-    if (tipoComprobante === "boleta") {
-      setSerie("B001");
-    } else {
-      setSerie("F001");
-    }
-  }, [tipoComprobante]);
-
   // Consulta automática DNI o RUC
   const handleConsultarDocumento = async () => {
+    if (esSimple) return;
     setErrorDoc(null);
     const doc = documentoNumero.trim();
     if (!doc) {
@@ -288,15 +273,15 @@ export default function FacturacionPage() {
           setClienteDireccion(data.direccion);
         }
       }
-    } catch (err: any) {
-      setErrorDoc(err.message || "Error al consultar documento");
+    } catch (err) {
+      setErrorDoc(err instanceof Error && err.message ? err.message : "Error al consultar documento");
     } finally {
       setConsultandoDoc(false);
     }
   };
 
   // Cálculos de items
-  const handleItemChange = (index: number, field: keyof DetalleVenta, val: any) => {
+  const handleItemChange = <Field extends keyof DetalleVenta>(index: number, field: Field, val: DetalleVenta[Field]) => {
     const next = [...items];
     const it = { ...next[index], [field]: val };
     if (field === "cantidad" || field === "precio_unitario") {
@@ -311,8 +296,8 @@ export default function FacturacionPage() {
     if (!plato && menuItems.length > 0) {
       plato = menuItems[0];
     }
-    const nombre = plato ? plato.name : "Nuevo Plato / Consumo";
-    const precio = plato ? plato.price : 10.0;
+    const nombre = plato?.name ?? "";
+    const precio = plato?.price ?? 0;
 
     setItems([
       ...items,
@@ -327,7 +312,6 @@ export default function FacturacionPage() {
   };
 
   const handleRemoveItem = (index: number) => {
-    if (items.length <= 1) return;
     setItems(items.filter((_, i) => i !== index));
   };
 
@@ -387,19 +371,25 @@ export default function FacturacionPage() {
   // Emitir comprobante
   const handleEmitir = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) {
-      alert("Debe agregar al menos un ítem al comprobante");
+    if (savingSale || !activeShift || cashShifts.error) return;
+    if (items.length === 0 || items.some((item) => !item.nombre.trim() || item.precio_unitario <= 0)) {
+      alert("Agrega al menos un consumo con nombre y precio válido");
       return;
     }
     if (tipoComprobante === "factura" && !clienteNombre.trim()) {
       alert("Ingrese la razón social del cliente para la factura");
       return;
     }
+    const documento = esSimple ? "" : documentoNumero.trim();
+    if (tipoComprobante === "factura" ? !/^\d{11}$/.test(documento) : documento !== "" && !/^\d{8}$/.test(documento)) {
+      alert(tipoComprobante === "factura" ? "Ingresa el RUC de 11 dígitos del cliente" : "El DNI debe tener 8 dígitos");
+      return;
+    }
     if (pagosValidos.length === 0) {
       alert("Ingresa al menos un monto de pago");
       return;
     }
-    if (Math.abs(totalPagado - totalCalculado) > 0.01) {
+    if (Math.round(totalPagado * 100) !== Math.round(totalCalculado * 100)) {
       alert(
         `Los montos deben sumar S/ ${totalCalculado.toFixed(2)}. ` +
         (falta > 0.009 ? `Falta S/ ${falta.toFixed(2)}` : `Excede S/ ${excede.toFixed(2)}`)
@@ -411,16 +401,16 @@ export default function FacturacionPage() {
       return;
     }
 
-    const correlativo = String(ventas.length + 46).padStart(6, "0");
+    const correlativo = esSimple ? "" : String(ventas.length + 46).padStart(6, "0");
     const nuevaVenta: Venta = {
       id: 0,
       tipo: tipoComprobante,
       serie,
       numero: correlativo,
       cliente_id: 0,
-      cliente_nombre: clienteNombre.trim() || "CLIENTES VARIOS",
-      cliente_documento: documentoNumero.trim() || (tipoComprobante === "boleta" ? "00000000" : "20601234567"),
-      direccion: clienteDireccion.trim() || undefined,
+      cliente_nombre: esSimple ? "CLIENTES VARIOS" : clienteNombre.trim() || "CLIENTES VARIOS",
+      cliente_documento: esSimple ? "" : documento || "00000000",
+      direccion: esSimple ? undefined : clienteDireccion.trim() || undefined,
       productos: items,
       subtotal: subtotalCalculado,
       igv: igvCalculado,
@@ -430,11 +420,14 @@ export default function FacturacionPage() {
       estado: "Emitida",
     };
 
+    setSavingSale(true);
     try {
-      const guardada = await registrarVenta(nuevaVenta);
+      saleRequest.current ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join("");
+      const guardada = await registrarVenta(nuevaVenta, { shiftId: activeShift.id, payments: pagosValidos, requestId: saleRequest.current });
+      saleRequest.current = "";
 
       // Guardar también como cliente si trae documento
-      if (documentoNumero.trim()) {
+      if (!esSimple && documento) {
         try {
           await crearCliente({
             nombre: clienteNombre.trim(),
@@ -448,21 +441,23 @@ export default function FacturacionPage() {
         }
       }
 
-      setVentas(await obtenerVentas());
-      setClientes(await obtenerClientes());
-
+      setVentas((current) => [guardada, ...current.filter((venta) => venta.id !== guardada.id)]);
+      void obtenerClientes().then(setClientes).catch(() => {});
       setComprobanteSeleccionado(guardada);
       // Limpiar formulario
       setDocumentoNumero("");
       setClienteNombre("");
       setClienteDireccion("");
       setClienteTelefono("");
-      setItems([{ producto_id: 1, nombre: "Menú del Día (Inc. Entrada)", cantidad: 1, precio_unitario: 10.0, subtotal: 10.0 }]);
+      setItems([]);
       setPagos([{ method: "Efectivo", amount: "" }]);
       setCashGiven("");
       setTab("historial");
     } catch (err) {
       alert(err instanceof Error ? err.message : "No se pudo emitir el comprobante");
+    } finally {
+      setSavingSale(false);
+      void cashShifts.refresh();
     }
   };
 
@@ -497,7 +492,7 @@ export default function FacturacionPage() {
   };
 
   const handleAnularVenta = async (id: number) => {
-    if (!confirm("¿Desea anular este comprobante electrónico?")) return;
+    if (!confirm("¿Desea anular este registro de venta? Los cobros registrados permanecen en el historial de caja.")) return;
     try {
       await anularVenta(id);
       setVentas(await obtenerVentas());
@@ -512,11 +507,11 @@ export default function FacturacionPage() {
   const ticketFormulario: TicketData = {
     tipoComprobante,
     serie,
-    numero: String(ventas.length + 46).padStart(6, "0"),
+    numero: esSimple ? "" : String(ventas.length + 46).padStart(6, "0"),
     fecha: `${new Date().toLocaleDateString("es-PE")} ${new Date().toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}`,
-    clienteNombre: clienteNombre || "CLIENTES VARIOS",
-    clienteDocumento: documentoNumero || (tipoComprobante === "boleta" ? "00000000" : "20601234567"),
-    clienteDireccion: clienteDireccion || undefined,
+    clienteNombre: esSimple ? "CLIENTES VARIOS" : clienteNombre || "CLIENTES VARIOS",
+    clienteDocumento: esSimple ? "" : documentoNumero,
+    clienteDireccion: esSimple ? undefined : clienteDireccion || undefined,
     metodoPago: metodosResumen || "Efectivo",
     items,
     subtotal: subtotalCalculado,
@@ -529,7 +524,7 @@ export default function FacturacionPage() {
 
   const ticketSeleccionado: TicketData | null = comprobanteSeleccionado
     ? {
-      tipoComprobante: comprobanteSeleccionado.tipo.toLowerCase() === "factura" ? "factura" : "boleta",
+      tipoComprobante: comprobanteSeleccionado.tipo,
       serie: comprobanteSeleccionado.serie,
       numero: comprobanteSeleccionado.numero,
       fecha: comprobanteSeleccionado.fecha,
@@ -544,7 +539,7 @@ export default function FacturacionPage() {
     }
     : null;
 
-  const ticketParaImprimir = tab === "historial" ? ticketSeleccionado : tab === "emitir" ? ticketFormulario : null;
+  const ticketParaImprimir = tab === "historial" ? ticketSeleccionado : tab === "emitir" && !esSimple ? ticketFormulario : null;
 
   const abrirEdicion = (venta: Venta) => {
     setEditando(venta);
@@ -571,9 +566,9 @@ export default function FacturacionPage() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 print:bg-white text-foreground flex flex-col">
+    <div className="panel-motion min-h-screen bg-zinc-950 print:bg-white text-foreground flex flex-col">
       {/* Barra Superior */}
-      <header className="print:hidden border-b border-zinc-800 bg-zinc-900/80 backdrop-blur sticky top-0 z-40 px-4 lg:px-8 py-3">
+      <header className="panel-toolbar print:hidden border-b border-zinc-800 bg-zinc-900/80 backdrop-blur sticky top-0 z-40 px-4 lg:px-8 py-3">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Link href="/dashboard" className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 shrink-0">
@@ -582,8 +577,8 @@ export default function FacturacionPage() {
             <div className="hidden sm:block shrink-0"><Logo size="sm" /></div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <ReceiptText className="w-5 h-5 text-amber-500 shrink-0" />
-                <span className="min-w-0 truncate">Módulo de Facturación Electrónica SUNAT</span>
+                <ReceiptText className="w-5 h-5 text-brand-500 shrink-0" />
+                <span className="min-w-0 truncate">Facturación · Registro interno de ventas</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-zinc-400 truncate">Emisión de Boletas, Facturas y Control de Clientes</p>
             </div>
@@ -602,7 +597,7 @@ export default function FacturacionPage() {
             >
               Comandas
             </Link>
-            {tab !== "clientes" && (
+            {tab !== "clientes" && !(tab === "emitir" && esSimple) && (
               <button
                 onClick={() => {
                   if (tab === "historial" && !comprobanteSeleccionado) {
@@ -611,7 +606,7 @@ export default function FacturacionPage() {
                   }
                   window.print();
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-bold transition"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-zinc-950 text-xs font-bold transition"
               >
                 <Printer className="w-4 h-4" />
                 Imprimir
@@ -627,7 +622,7 @@ export default function FacturacionPage() {
           <button
             onClick={() => setTab("emitir")}
             className={`shrink-0 whitespace-nowrap py-3 px-3 sm:px-4 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 transition ${tab === "emitir"
-              ? "border-amber-500 text-amber-400 bg-amber-500/10"
+              ? "border-brand-500 text-brand-400 bg-brand-500/10"
               : "border-transparent text-zinc-400 hover:text-white"
               }`}
           >
@@ -637,7 +632,7 @@ export default function FacturacionPage() {
           <button
             onClick={() => setTab("historial")}
             className={`shrink-0 whitespace-nowrap py-3 px-3 sm:px-4 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 transition ${tab === "historial"
-              ? "border-amber-500 text-amber-400 bg-amber-500/10"
+              ? "border-brand-500 text-brand-400 bg-brand-500/10"
               : "border-transparent text-zinc-400 hover:text-white"
               }`}
           >
@@ -647,7 +642,7 @@ export default function FacturacionPage() {
           <button
             onClick={() => setTab("clientes")}
             className={`shrink-0 whitespace-nowrap py-3 px-3 sm:px-4 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 transition ${tab === "clientes"
-              ? "border-amber-500 text-amber-400 bg-amber-500/10"
+              ? "border-brand-500 text-brand-400 bg-brand-500/10"
               : "border-transparent text-zinc-400 hover:text-white"
               }`}
           >
@@ -662,6 +657,10 @@ export default function FacturacionPage() {
         {/* PESTAÑA 1: EMITIR COMPROBANTE */}
         {tab === "emitir" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-500/25 bg-zinc-900 p-3 text-sm lg:col-span-12">
+              {cashShifts.error ? "No se pudo comprobar el turno de caja." : activeShift ? `Caja abierta · Turno #${activeShift.id}` : cashShifts.data ? "Abre caja para registrar una venta." : "Consultando el turno de caja…"}
+              <Link className="font-semibold text-brand-300 underline" href="/caja">Ir a Caja</Link>
+            </div>
             {/* Formulario */}
             <div className="lg:col-span-7 bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl">
               <form onSubmit={handleEmitir} className="space-y-6">
@@ -670,36 +669,39 @@ export default function FacturacionPage() {
                   <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider block mb-2">
                     Tipo de Comprobante
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setTipoComprobante("boleta")}
-                      className={`p-3 rounded-xl border flex items-center justify-center gap-2 font-bold text-sm transition ${tipoComprobante === "boleta"
-                        ? "bg-amber-500 text-zinc-950 border-amber-400 shadow-md"
-                        : "bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
-                        }`}
-                    >
-                      <User className="w-4 h-4" />
-                      Boleta de Venta (DNI)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTipoComprobante("factura")}
-                      className={`p-3 rounded-xl border flex items-center justify-center gap-2 font-bold text-sm transition ${tipoComprobante === "factura"
-                        ? "bg-amber-500 text-zinc-950 border-amber-400 shadow-md"
-                        : "bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
-                        }`}
-                    >
-                      <Building2 className="w-4 h-4" />
-                      Factura Electrónica (RUC)
-                    </button>
+                  <div role="group" aria-label="Tipo de comprobante" className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                    {([
+                      ["simple", "Boleta simple", ReceiptText],
+                      ["boleta", "Boleta con DNI", User],
+                      ["factura", "Factura con RUC", Building2],
+                    ] as const).map(([type, label, Icon]) => (
+                      <button
+                        key={type}
+                        type="button"
+                        aria-pressed={tipoComprobante === type}
+                        onClick={() => { setTipoComprobante(type); setErrorDoc(null); }}
+                        className={`p-3 rounded-xl border flex items-center justify-center gap-2 font-bold text-sm transition ${tipoComprobante === type
+                          ? "bg-brand-500 text-zinc-950 border-brand-400 shadow-md"
+                          : "bg-zinc-800/80 border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                          }`}
+                      >
+                        <Icon aria-hidden="true" className="size-4 shrink-0" />
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 {/* Datos del Cliente y Consulta RENIEC/SUNAT */}
+                {esSimple ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-4 text-sm">
+                    <span className="font-semibold text-white">Clientes varios</span>
+                    <span className="text-xs text-zinc-400">Serie {serie}</span>
+                  </div>
+                ) : (
                 <div className="bg-zinc-950/60 p-4 rounded-xl border border-zinc-800/80 space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-400 uppercase">
+                    <span className="text-xs font-bold text-brand-400 uppercase">
                       Datos del Receptor ({tipoComprobante === "boleta" ? "Persona Natural" : "Empresa / RUC"})
                     </span>
                     <span className="text-xs text-zinc-400">Serie: {serie}</span>
@@ -716,7 +718,7 @@ export default function FacturacionPage() {
                         onChange={(e) => setDocumentoNumero(e.target.value.replace(/\D/g, ""))}
                         placeholder={tipoComprobante === "boleta" ? "Ej. 47589632" : "Ej. 20601234567"}
                         maxLength={tipoComprobante === "boleta" ? 8 : 11}
-                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white font-mono focus:outline-none focus:border-amber-500"
+                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white font-mono focus:outline-none focus:border-brand-500"
                       />
                     </div>
                     <div className="flex items-end">
@@ -727,9 +729,9 @@ export default function FacturacionPage() {
                         className="w-full sm:w-auto px-4 py-2 bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 rounded-lg text-xs font-bold text-white flex items-center justify-center gap-1.5 h-[42px] transition disabled:opacity-50"
                       >
                         {consultandoDoc ? (
-                          <RefreshCw className="w-4 h-4 animate-spin text-amber-400" />
+                          <RefreshCw className="w-4 h-4 animate-spin text-brand-400" />
                         ) : (
-                          <Search className="w-4 h-4 text-amber-400" />
+                          <Search className="w-4 h-4 text-brand-400" />
                         )}
                         Consultar {tipoComprobante === "boleta" ? "RENIEC" : "SUNAT"}
                       </button>
@@ -753,7 +755,7 @@ export default function FacturacionPage() {
                       value={clienteNombre}
                       onChange={(e) => setClienteNombre(e.target.value)}
                       placeholder="Ingrese o consulte nombre del cliente"
-                      className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                      className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white focus:outline-none focus:border-brand-500"
                     />
                   </div>
 
@@ -765,7 +767,7 @@ export default function FacturacionPage() {
                         value={clienteDireccion}
                         onChange={(e) => setClienteDireccion(e.target.value)}
                         placeholder="Opcional"
-                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-sm focus:outline-none focus:border-amber-500"
+                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-sm focus:outline-none focus:border-brand-500"
                       />
                     </div>
                     <div>
@@ -775,11 +777,12 @@ export default function FacturacionPage() {
                         value={clienteTelefono}
                         onChange={(e) => setClienteTelefono(e.target.value)}
                         placeholder="Opcional"
-                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-sm focus:outline-none focus:border-amber-500"
+                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-sm focus:outline-none focus:border-brand-500"
                       />
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Detalle de Productos / Platos */}
                 <div>
@@ -790,7 +793,7 @@ export default function FacturacionPage() {
                     <button
                       type="button"
                       onClick={() => handleAddItem()}
-                      className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
+                      className="text-xs font-bold text-brand-400 hover:text-brand-300 flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Añadir Línea
@@ -828,7 +831,7 @@ export default function FacturacionPage() {
                             <span className="absolute left-2.5 top-1.5 text-xs text-zinc-400">S/</span>
                             <input
                               type="number"
-                              step="0.10"
+                              step="0.01"
                               min="0"
                               value={item.precio_unitario}
                               onChange={(e) => handleItemChange(idx, "precio_unitario", parseFloat(e.target.value) || 0)}
@@ -836,13 +839,12 @@ export default function FacturacionPage() {
                             />
                           </div>
                         </div>
-                        <div className="w-24 text-right font-bold text-amber-400 text-sm">
+                        <div className="w-24 text-right font-bold text-brand-400 text-sm">
                           S/ {item.subtotal?.toFixed(2)}
                         </div>
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          disabled={items.length <= 1}
                           className="p-1.5 text-zinc-500 hover:text-rose-400 disabled:opacity-30"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -879,7 +881,7 @@ export default function FacturacionPage() {
                       <button
                         type="button"
                         onClick={agregarPago}
-                        className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
+                        className="text-xs font-bold text-brand-400 hover:text-brand-300 flex items-center gap-1"
                       >
                         <Plus className="w-3.5 h-3.5" /> Agregar método
                       </button>
@@ -903,7 +905,7 @@ export default function FacturacionPage() {
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-bold text-sm">S/</span>
                             <input
                               type="number"
-                              step="0.10"
+                              step="0.01"
                               min="0"
                               value={p.amount}
                               onChange={(e) => updatePago(idx, { amount: e.target.value })}
@@ -932,7 +934,7 @@ export default function FacturacionPage() {
                           <button
                             type="button"
                             onClick={completarPago}
-                            className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:bg-amber-500/20 transition-colors"
+                            className="px-2.5 py-1 rounded-lg bg-brand-500/10 text-brand-400 border border-brand-500/30 hover:bg-brand-500/20 transition-colors"
                           >
                             Completar
                           </button>
@@ -958,8 +960,8 @@ export default function FacturacionPage() {
                       <span>S/ {igvCalculado.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between font-bold text-white text-base pt-2 border-t border-zinc-800">
-                      <span className="text-amber-400">TOTAL:</span>
-                      <span className="text-amber-400">S/ {totalCalculado.toFixed(2)}</span>
+                      <span className="text-brand-400">TOTAL:</span>
+                      <span className="text-brand-400">S/ {totalCalculado.toFixed(2)}</span>
                     </div>
                   </div>
 
@@ -973,10 +975,10 @@ export default function FacturacionPage() {
                             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 font-bold">S/</span>
                             <input
                               type="number"
-                              step="0.10"
+                              step="0.01"
                               value={cashGiven}
                               onChange={(e) => setCashGiven(e.target.value)}
-                              className="w-full px-3 py-2.5 pl-10 bg-zinc-900 border border-zinc-700 rounded-xl font-bold text-white focus:outline-none focus:border-amber-500"
+                              className="w-full px-3 py-2.5 pl-10 bg-zinc-900 border border-zinc-700 rounded-xl font-bold text-white focus:outline-none focus:border-brand-500"
                             />
                           </div>
                         </div>
@@ -1008,10 +1010,11 @@ export default function FacturacionPage() {
                 {/* Botón Emitir */}
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-zinc-950 font-bold rounded-xl shadow-lg transition flex items-center justify-center gap-2"
+                  disabled={!activeShift || Boolean(cashShifts.error) || savingSale}
+                  className="w-full py-3.5 bg-gradient-to-r from-brand-500 to-brand-600 hover:from-brand-400 hover:to-brand-500 text-zinc-950 font-bold rounded-xl shadow-lg transition flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-5 h-5" />
-                  Emitir {tipoComprobante === "boleta" ? "Boleta de Venta Electrónica" : "Factura Electrónica"}
+                  {savingSale ? "Guardando…" : `Registrar ${comprobante.nombre.toLowerCase()}`}
                 </button>
               </form>
             </div>
@@ -1030,11 +1033,11 @@ export default function FacturacionPage() {
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
                   <h2 className="text-lg font-bold text-white">Comprobantes Emitidos</h2>
-                  <p className="text-xs text-zinc-400">Listado oficial de boletas y facturas emitidas</p>
+                  <p className="text-xs text-zinc-400">Comprobantes internos registrados</p>
                 </div>
                 <button
                   onClick={() => setTab("emitir")}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-zinc-950 rounded-xl text-xs font-bold flex items-center gap-2"
+                  className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-zinc-950 rounded-xl text-xs font-bold flex items-center gap-2"
                 >
                   <Plus className="w-4 h-4" />
                   Nuevo Comprobante
@@ -1058,9 +1061,9 @@ export default function FacturacionPage() {
                   <tbody className="divide-y divide-zinc-800">
                     {ventas.map((v) => (
                       <tr key={v.id} className="hover:bg-zinc-800/40">
-                        <td className="py-3 px-4 font-mono font-bold text-amber-400">
+                        <td className="py-3 px-4 font-mono font-bold text-brand-400">
                           {v.serie}-{v.numero}
-                          <span className="block text-[10px] text-zinc-400 font-normal uppercase">{v.tipo}</span>
+                          <span className="block text-[10px] text-zinc-400 font-normal uppercase">{COMPROBANTES[v.tipo].nombre}</span>
                         </td>
                         <td className="py-3 px-4 text-zinc-300 text-xs">{v.fecha}</td>
                         <td className="py-3 px-4 font-medium text-white">{v.cliente_nombre}</td>
@@ -1086,11 +1089,11 @@ export default function FacturacionPage() {
                             >
                               <Eye className="w-4 h-4" />
                             </button>
-                            {v.estado === "Emitida" && (
+                            {v.estado === "Emitida" && v.tipo !== "simple" && (
                               <button
                                 onClick={() => abrirEdicion(v)}
                                 title="Editar datos del comprobante"
-                                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-400"
+                                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-brand-400"
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
@@ -1120,14 +1123,14 @@ export default function FacturacionPage() {
                   <div className="flex items-center justify-end gap-2">
                     <button
                       onClick={() => window.print()}
-                      className="px-3 py-1.5 bg-amber-500 text-zinc-950 font-bold rounded-lg text-xs flex items-center gap-1.5"
+                      className="px-3 py-1.5 bg-brand-500 text-zinc-950 font-bold rounded-lg text-xs flex items-center gap-1.5"
                     >
                       <Printer className="w-4 h-4" /> Imprimir
                     </button>
                     {comprobanteSeleccionado.estado === "Emitida" && (
                       <button
                         onClick={() => abrirEdicion(comprobanteSeleccionado)}
-                        className="px-3 py-1.5 bg-zinc-800 text-amber-400 font-bold rounded-lg text-xs flex items-center gap-1.5"
+                        className="px-3 py-1.5 bg-zinc-800 text-brand-400 font-bold rounded-lg text-xs flex items-center gap-1.5"
                       >
                         <Pencil className="w-4 h-4" /> Editar
                       </button>
@@ -1150,9 +1153,9 @@ export default function FacturacionPage() {
               <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
                 <form
                   onSubmit={handleGuardarEdicion}
-                  className="w-full max-w-md space-y-4 rounded-2xl border border-amber-500/30 bg-zinc-900 p-6 shadow-2xl"
+                  className="w-full max-w-md space-y-4 rounded-2xl border border-brand-500/30 bg-zinc-900 p-6 shadow-2xl"
                 >
-                  <h3 className="text-lg font-bold text-amber-400 flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-brand-400 flex items-center gap-2">
                     <Pencil className="w-5 h-5" />
                     Editar comprobante {editando.serie}-{editando.numero}
                   </h3>
@@ -1189,6 +1192,7 @@ export default function FacturacionPage() {
                     <label className="block text-xs font-semibold mb-1 text-zinc-400">Método de pago</label>
                     <select
                       value={editForm.metodo_pago}
+                      disabled={editando.cash_recorded}
                       onChange={(e) => setEditForm({ ...editForm, metodo_pago: e.target.value as Venta["metodo_pago"] })}
                       className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white"
                     >
@@ -1210,7 +1214,7 @@ export default function FacturacionPage() {
                     </button>
                     <button
                       type="submit"
-                      className="px-5 py-2 bg-amber-500 hover:bg-amber-600 text-zinc-950 rounded-lg text-xs font-bold"
+                      className="px-5 py-2 bg-brand-500 hover:bg-brand-600 text-zinc-950 rounded-lg text-xs font-bold"
                     >
                       Guardar cambios
                     </button>
@@ -1227,7 +1231,7 @@ export default function FacturacionPage() {
             {/* Formulario nuevo cliente */}
             <div className="lg:col-span-5 bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl">
               <h2 className="text-lg font-bold text-white mb-1 flex items-center gap-2">
-                <User className="w-5 h-5 text-amber-500" />
+                <User className="w-5 h-5 text-brand-500" />
                 Registrar Cliente
               </h2>
               <p className="text-xs text-zinc-400 mb-6">Guarde clientes frecuentes para agilizar la facturación</p>
@@ -1290,7 +1294,7 @@ export default function FacturacionPage() {
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold rounded-xl text-sm transition"
+                  className="w-full py-3 bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold rounded-xl text-sm transition"
                 >
                   Guardar Cliente
                 </button>
@@ -1324,7 +1328,7 @@ export default function FacturacionPage() {
                           setTipoComprobante(c.ruc ? "factura" : "boleta");
                           setTab("emitir");
                         }}
-                        className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-amber-400 text-xs font-semibold rounded-lg"
+                        className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-brand-400 text-xs font-semibold rounded-lg"
                       >
                         Facturar
                       </button>

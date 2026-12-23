@@ -1,4 +1,4 @@
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -11,26 +11,34 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const instrumentSerif = Instrument_Serif({
+  variable: "--font-instrument-serif",
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+});
+
 import type { Metadata, Viewport } from "next";
 import PWARegister from "@/components/PWARegister";
+import { RESTAURANT_ADDRESS, RESTAURANT_HOURS, RESTAURANT_NAME } from "@/lib/branding";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
   viewportFit: "cover",
-  themeColor: "#cc9933",
+  themeColor: "#23683b",
 };
 
 export const metadata: Metadata = {
-  title: "Sabor Chugurano - Menú & Platos a la Carta",
-  description: "Restaurante Sabor Chugurano: Deliciosos menús con entrada incluida y selectos platos a la carta tradicionales.",
+  title: `${RESTAURANT_NAME} | Ubicación, horario y reservas`,
+  description: `Restaurante campestre en ${RESTAURANT_ADDRESS}. ${RESTAURANT_HOURS}`,
   manifest: "/manifest.json",
-  applicationName: "Sabor Chugurano",
+  applicationName: RESTAURANT_NAME,
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Sabor Chugurano",
+    title: RESTAURANT_NAME,
   },
   formatDetection: { telephone: false },
   icons: {
@@ -51,7 +59,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={`${geistSans.variable} ${geistMono.variable} dark antialiased h-full`}>
+    <html lang="es-PE" className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} dark antialiased h-full`}>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <PWARegister />
         {children}

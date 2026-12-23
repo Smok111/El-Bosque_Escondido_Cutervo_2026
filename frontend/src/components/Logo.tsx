@@ -1,6 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import { RESTAURANT_NAME } from "@/lib/branding";
+import restaurantLogo from "../../public/images/logo-fondo-oscuro.webp";
 
 interface LogoProps {
   className?: string;
@@ -19,49 +21,27 @@ export default function Logo({
 }: LogoProps) {
   const numSize = typeof size === "number" ? size : size === "sm" ? 36 : size === "lg" ? 64 : 48;
 
-  if (variant === "badge" || !showText) {
-    return (
-      <div 
-        className={`relative flex items-center justify-center shrink-0 rounded-full overflow-hidden shadow-[0_0_20px_rgba(204,153,51,0.35)] border border-amber-500/30 ${className}`} 
-        style={{ width: numSize, height: numSize }}
-      >
-        <Image
-          src="/images/logo.png"
-          alt="Logo Sabor Chugurano"
-          width={numSize}
-          height={numSize}
-          className="w-full h-full object-cover"
-          priority
-        />
-      </div>
-    );
-  }
+  const showName = showText && variant === "combined";
+  const mark = (
+    <Image
+      src={restaurantLogo}
+      alt={showName ? "" : RESTAURANT_NAME}
+      width={numSize}
+      height={numSize}
+      className="brand-mark shrink-0 object-contain"
+      style={{ width: numSize, height: numSize }}
+      priority
+    />
+  );
+
+  if (!showName) return <div className={`shrink-0 ${className}`}>{mark}</div>;
 
   return (
     <div className={`flex items-center gap-3 ${orientation === "vertical" ? "flex-col text-center" : ""} ${className}`}>
-      <div 
-        className="relative flex items-center justify-center shrink-0 rounded-full overflow-hidden shadow-[0_0_20px_rgba(204,153,51,0.4)] border border-amber-500/40 p-0.5 bg-zinc-950"
-        style={{ width: numSize, height: numSize }}
-      >
-        <Image
-          src="/images/logo.png"
-          alt="Logo Sabor Chugurano"
-          width={numSize}
-          height={numSize}
-          className="w-full h-full object-cover rounded-full"
-          priority
-        />
-      </div>
-      <div>
-        <div className="flex items-center gap-1.5">
-          <span className="font-black text-lg tracking-wider text-white bg-clip-text text-transparent bg-gradient-to-r from-amber-100 via-amber-300 to-amber-500">
-            SABOR CHUGURANO
-          </span>
-        </div>
-        <span className="text-[10px] block text-amber-400 font-bold tracking-widest uppercase">
-          Restaurante • Menú &amp; Carta
-        </span>
-      </div>
+      {mark}
+      <span className="max-w-48 text-sm font-black leading-tight text-brand-100">
+        {RESTAURANT_NAME}
+      </span>
     </div>
   );
 }

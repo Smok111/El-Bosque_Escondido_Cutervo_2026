@@ -278,6 +278,17 @@ export function getNotificationPermission(): NotificationPermState {
   return Notification.permission;
 }
 
+const notificationListeners = new Set<() => void>();
+
+export function subscribeNotificationPermission(onChange: () => void): () => void {
+  notificationListeners.add(onChange);
+  window.addEventListener("focus", onChange);
+  return () => {
+    notificationListeners.delete(onChange);
+    window.removeEventListener("focus", onChange);
+  };
+}
+
 export async function requestNotificationPermission(): Promise<NotificationPermState> {
   if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
   try {
@@ -285,6 +296,8 @@ export async function requestNotificationPermission(): Promise<NotificationPermS
     return res;
   } catch {
     return Notification.permission;
+  } finally {
+    notificationListeners.forEach((onChange) => onChange());
   }
 }
 

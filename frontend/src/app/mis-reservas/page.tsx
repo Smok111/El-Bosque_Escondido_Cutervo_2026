@@ -1,5 +1,6 @@
 "use client";
 
+import { RESTAURANT_NAME } from "@/lib/branding";
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -214,10 +215,10 @@ export default function MisReservas() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <nav className="sticky top-0 z-40 border-b border-white/5 bg-background/80 backdrop-blur-xl">
+    <div className="panel-motion min-h-screen bg-background text-foreground">
+      <nav className="panel-toolbar sticky top-0 z-40 border-b border-white/5 bg-background/80 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-3">
-          <Link href="/" className="flex items-center shrink-0" aria-label="Sabor Chugurano - Inicio">
+          <Link href="/" className="flex items-center shrink-0" aria-label={`${RESTAURANT_NAME} - Inicio`}>
             <span className="sm:hidden">
               <Logo size={40} variant="badge" />
             </span>
@@ -228,7 +229,7 @@ export default function MisReservas() {
           <div className="flex items-center gap-2 sm:gap-3">
             <Link
               href="/#reservas"
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-amber-500 to-primary text-black text-xs font-black hover:brightness-110 transition-all"
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-brand-500 to-primary text-black text-xs font-black hover:brightness-110 transition-all"
             >
               <UtensilsCrossed className="w-3.5 h-3.5" /> Nueva reserva
             </Link>
@@ -248,7 +249,7 @@ export default function MisReservas() {
             <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-primary transition-colors mb-3">
               <ArrowLeft className="w-3.5 h-3.5" /> Volver al inicio
             </Link>
-            <h1 className="text-3xl sm:text-4xl font-black text-white">Mis Reservas</h1>
+            <h1 className="font-display text-5xl leading-none text-brand-100 sm:text-6xl">Mis reservas</h1>
             <p className="text-zinc-400 text-sm mt-1">
               Aquí puedes revisar y cancelar tus reservas.
             </p>
@@ -277,13 +278,13 @@ export default function MisReservas() {
             <div className="w-20 h-20 bg-primary/15 text-primary rounded-3xl flex items-center justify-center mx-auto mb-6 border border-primary/30">
               <CalendarDays className="w-9 h-9" />
             </div>
-            <h2 className="text-2xl font-black text-white mb-2">Aún no tienes reservas</h2>
+            <h2 className="mb-2 font-display text-4xl leading-none text-brand-100">Aún no tienes reservas</h2>
             <p className="text-zinc-400 text-sm max-w-md mx-auto mb-8">
-              Reserva tu mesa en Sabor Chugurano y aparecerá aquí para que puedas gestionarla.
+              Reserva tu mesa en {RESTAURANT_NAME} y aparecerá aquí para que puedas gestionarla.
             </p>
             <Link
               href="/#reservas"
-              className="inline-flex items-center gap-2 px-8 py-3.5 bg-primary text-primary-foreground font-black rounded-2xl text-sm hover:bg-primary/90 transition-all shadow-[0_0_25px_rgba(204,153,51,0.3)]"
+              className="inline-flex items-center gap-2 px-8 py-3.5 bg-primary text-primary-foreground font-black rounded-2xl text-sm hover:bg-primary/90 transition-all shadow-[0_0_25px_rgba(114,183,88,0.3)]"
             >
               Reservar una mesa <UtensilsCrossed className="w-4 h-4" />
             </Link>

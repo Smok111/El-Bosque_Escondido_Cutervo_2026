@@ -1,25 +1,21 @@
 "use client";
 
-import { apiFetch } from "@/lib/api";
+import { RESTAURANT_NAME } from "@/lib/branding";
+import { API_BASE, apiFetch } from "@/lib/api";
+import { useStaffUser } from "@/lib/useStaffUser";
+import { useStaffAlerts } from "@/lib/useStaffAlerts";
 import {
-  MenuDia,
-  EntradaDetalle,
-  obtenerMenuHoy,
-  normalizarEntradas,
-  combinarMenuHoyConCarta,
   coincideBusqueda,
   etiquetaMesa,
+  mostrarPrecioCarta,
   ordenarPlatosCarta,
   resolveDishImageUrl,
-  categoriaIncluyeEntradaPorDefecto,
+  tienePrecioCarta,
+  type CartaItemBase,
 } from "@/lib/menuDiario";
 import {
-  NotificationPermState,
-  getNotificationPermission,
   playAlertSound,
-  registerAudioUnlockListener,
   requestNotificationPermission,
-  subscribeAudioUnlocked,
   triggerStaffAlert,
   unlockAudio,
   vibrateDevice,
@@ -33,13 +29,9 @@ import {
   Minus, 
   Trash2, 
   Grid3X3, 
-  ChefHat, 
   Receipt, 
   CheckCircle2, 
-  Clock, 
   UtensilsCrossed, 
-  Users, 
-  ChevronRight,
   Sparkles,
   Bell,
   BellRing,
@@ -49,34 +41,24 @@ import {
   Soup,
   Check,
   X,
-  Star,
   LayoutDashboard,
   AlertTriangle,
   Search,
   LayoutGrid,
   List,
-  Zap,
   SlidersHorizontal,
   ShoppingBag,
+  Star,
   Eye
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, useRef, useMemo, Suspense } from "react";
+import { useCallback, useEffect, useState, useRef, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Logo from "@/components/Logo";
 
-type MenuItem = {
-  id: number;
-  name: string;
-  description: string;
-  price: number;
-  category_id: number;
-  image_url?: string;
-  is_available: boolean;
-  includes_entrada?: boolean;
-};
+type PricedMenuItem = CartaItemBase & { price: number };
 
-type CartItem = MenuItem & {
+type CartItem = PricedMenuItem & {
   cartKey: string;
   quantity: number;
   notes: string;
@@ -92,6 +74,13 @@ type TableStatus = {
   orders_count?: number;
   total_amount?: number;
   created_at?: string;
+};
+
+type ReadyOrder = {
+  id: number;
+  status: string;
+  table_number: number;
+  customer_name: string;
 };
 
 type TableConsumptionData = {
@@ -131,69 +120,69 @@ function playDing() {
   vibrateDevice([250, 100, 250, 100, 400]);
 }
 
+const toolbarAction = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-safe:transition motion-safe:duration-200 motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0 motion-safe:active:scale-[0.96]!";
+
 function PedidosContent() {
   const searchParams = useSearchParams();
+  const mesaParam = searchParams.get("mesa");
   const shouldReduceMotion = useReducedMotion();
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuItems, setMenuItems] = useState<CartaItemBase[]>([]);
   const [tables, setTables] = useState<TableStatus[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<number | "all">("all");
-  const [loading, setLoading] = useState(true);
+  const [menuLoadState, setMenuLoadState] = useState<"loading" | "ready" | "error" | "waiting">("loading");
+  const pollingRef = useRef(false);
+  const retryPollAtRef = useRef(0);
+  const refreshCategoriesAtRef = useRef(0);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [tableNumber, setTableNumber] = useState<string>("1");
+  const [tableNumber, setTableNumber] = useState(mesaParam || "1");
+  const [previousMesaParam, setPreviousMesaParam] = useState(mesaParam);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [addedItemId, setAddedItemId] = useState<number | null>(null);
   const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   // Vista: "plano" (Mapa grande de mesas) o "carta" (Toma de pedidos)
-  const [viewMode, setViewMode] = useState<"plano" | "carta">("plano");
+  const [viewMode, setViewMode] = useState<"plano" | "carta">(mesaParam ? "carta" : "plano");
   const [tableFilter, setTableFilter] = useState<"all" | "Libre" | "Ocupada" | "Por Cobrar">("all");
 
-  const [user, setUser] = useState<any>(null);
-  const [readyOrders, setReadyOrders] = useState<any[]>([]);
+  const user = useStaffUser([1, 2]);
+  const [readyOrders, setReadyOrders] = useState<ReadyOrder[]>([]);
   const [kitchenAlerts, setKitchenAlerts] = useState<KitchenAlert[]>([]);
   // Alertas de sonido, vibración y notificaciones del mesero
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
-  const [audioReady, setAudioReady] = useState(false);
-  const [notifPerm, setNotifPerm] = useState<NotificationPermState>("default");
+  const { audioReady, notifPerm } = useStaffAlerts();
+  const [audioTestCount, setAudioTestCount] = useState(0);
   const [readyAlertBanner, setReadyAlertBanner] = useState<string | null>(null);
-  const knownReadyIdsRef = useRef<Set<number>>(new Set());
+  const knownReadyIdsRef = useRef<Set<number> | null>(null);
   const prevAvailableIdsRef = useRef<Set<number>>(new Set());
-  const prevAvailableEntradasRef = useRef<Set<string>>(new Set());
-  const isFirstPollRef = useRef(true);
   // Toast de confirmación al marcar como servido
   const [servidoToast, setServidoToast] = useState<{ mesa: number; id: number } | null>(null);
 
   const [categories, setCategories] = useState<{ id: number | "all"; name: string }[]>([
     { id: "all", name: "Todos" },
-    { id: 1, name: "Menú del Día (Inc. Entrada)" },
-    { id: 2, name: "Entradas" },
-    { id: 3, name: "Pescados y Mariscos" },
-    { id: 4, name: "Pollos y Carnes" },
-    { id: 5, name: "Chaufas" },
-    { id: 6, name: "Parrillas" },
-    { id: 7, name: "Bebidas" },
-    { id: 8, name: "Menú de Noche (Alitas)" },
-    { id: 9, name: "Desayunos y Sándwiches" }
   ]);
 
-  // Modal para seleccionar la Entrada incluida (Menú del Día y Platos a la Carta)
-  const [todayDailyMenu, setTodayDailyMenu] = useState<MenuDia | null>(null);
-  const [menuItemForEntrada, setMenuItemForEntrada] = useState<MenuItem | null>(null);
-  const [entradaChoice, setEntradaChoice] = useState<string>("Sopa del Día");
+  const [itemForOptions, setItemForOptions] = useState<PricedMenuItem | null>(null);
   const [extraNote, setExtraNote] = useState<string>("");
   const [modalQuantity, setModalQuantity] = useState<number>(1);
 
   // Búsqueda instantánea y toma rápida de pedidos
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [compactView, setCompactView] = useState<boolean>(false);
-  const [quickEntrada, setQuickEntrada] = useState<string | null>(null);
   const [takeawayCustomer, setTakeawayCustomer] = useState<string>("");
   const comandaRef = useRef<HTMLDivElement | null>(null);
   const isParaLlevar = tableNumber === "0";
   const [tableConsumption, setTableConsumption] = useState<TableConsumptionData | null>(null);
   const [loadingConsumption, setLoadingConsumption] = useState(false);
+
+  if (mesaParam !== previousMesaParam) {
+    setPreviousMesaParam(mesaParam);
+    if (mesaParam) {
+      setTableNumber(mesaParam);
+      setViewMode("carta");
+    }
+  }
 
   const showServidoToast = (mesa: number, id: number) => {
     setServidoToast({ mesa, id });
@@ -213,47 +202,8 @@ function PedidosContent() {
   }, []);
 
   useEffect(() => {
-    const stored = localStorage.getItem("user");
-    if (!stored) {
-      window.location.href = "/login";
-      return;
-    }
-    const parsed = JSON.parse(stored);
-    setUser(parsed);
-    // Restricciones de Rol: Solo Meseros (2) y Administradores (1) acceden a la toma de pedidos
-    if (parsed.role_id !== 2 && parsed.role_id !== 1) {
-      if (parsed.role_id === 3) {
-        window.location.href = "/caja";
-      } else if (parsed.role_id === 4) {
-        window.location.href = "/cocina";
-      } else {
-        window.location.href = "/login";
-      }
-      return;
-    }
-  }, []);
-
-  useEffect(() => {
-    const mesaParam = searchParams.get("mesa");
-    if (mesaParam) {
-      setTableNumber(mesaParam);
-      setViewMode("carta");
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
-
-  useEffect(() => {
-    setNotifPerm(getNotificationPermission());
-    const unsubAudio = subscribeAudioUnlocked(setAudioReady);
-    const unsubListeners = registerAudioUnlockListener();
-    return () => {
-      unsubAudio();
-      unsubListeners();
-    };
-  }, []);
 
   const handleActivateAndTestAudio = async () => {
     await unlockAudio();
@@ -266,7 +216,6 @@ function PedidosContent() {
   const handleEnableWaiterNotifications = async () => {
     await unlockAudio();
     const perm = await requestNotificationPermission();
-    setNotifPerm(perm);
     if (perm === "granted") {
       await triggerStaffAlert({
         soundEnabled: soundEnabledRef.current,
@@ -280,38 +229,54 @@ function PedidosContent() {
     }
   };
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (pollingRef.current || Date.now() < retryPollAtRef.current) return;
+    pollingRef.current = true;
+
+    async function readList<T>(path: string, isPublic = false): Promise<T[] | null> {
+      try {
+        const options = { cache: "no-store", signal: AbortSignal.timeout(8000) } as const;
+        const response = isPublic ? await fetch(`${API_BASE}${path}`, options) : await apiFetch(path, options);
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get("Retry-After")) || 15;
+          retryPollAtRef.current = Math.max(retryPollAtRef.current, Date.now() + seconds * 1000);
+        }
+        if (!response.ok) return null;
+        const data = await response.json();
+        return Array.isArray(data) ? data : null;
+      } catch {
+        return null;
+      }
+    }
+
     try {
-      const [resMenu, resTables, resOrders, resCats, dmHoy, resAlerts] = await Promise.all([
-        apiFetch("/menu", { cache: "no-store" }),
-        apiFetch("/tables/status", { cache: "no-store" }),
-        apiFetch("/orders", { cache: "no-store" }),
-        apiFetch("/categories", { cache: "no-store" }),
-        obtenerMenuHoy().catch(() => null),
-        apiFetch("/orders/alerts", { cache: "no-store" }),
+      const [freshMenu, freshTables, orders, cats, alerts] = await Promise.all([
+        readList<CartaItemBase>("/menu", true),
+        readList<TableStatus>("/tables/status"),
+        readList<ReadyOrder>("/orders"),
+        Date.now() >= refreshCategoriesAtRef.current ? readList<{ id: number; name: string }>("/categories", true) : null,
+        readList<KitchenAlert>("/orders/alerts"),
       ]);
 
-      let freshMenu: MenuItem[] = [];
-      if (resMenu.ok) {
-        freshMenu = (await resMenu.json()) || [];
+      if (freshMenu) {
         setMenuItems(freshMenu);
+        setMenuLoadState("ready");
+      } else {
+        setMenuLoadState(Date.now() < retryPollAtRef.current ? "waiting" : "error");
       }
-      if (resTables.ok) setTables((await resTables.json()) || []);
+      if (freshTables) setTables(freshTables);
 
-      let freshReady: any[] = [];
-      if (resOrders.ok) {
-        const allOrders: any[] = (await resOrders.json()) || [];
-        freshReady = allOrders.filter(o => o.status === "Completado");
+      const freshReady = orders?.filter((order) => order.status === "Completado");
+      const nuevosListos = freshReady?.filter((order) => knownReadyIdsRef.current?.has(Number(order.id)) === false) ?? [];
+      if (freshReady) {
+        knownReadyIdsRef.current = new Set(freshReady.map((order) => Number(order.id)));
         setReadyOrders(freshReady);
       }
-      if (resCats.ok) {
-        const cats = await resCats.json();
-        if (Array.isArray(cats) && cats.length > 0) {
-          setCategories([{ id: "all", name: "Todos" }, ...cats]);
-        }
+      if (cats) {
+        setCategories([{ id: "all", name: "Todos" }, ...cats]);
+        refreshCategoriesAtRef.current = Date.now() + 30_000;
       }
-      if (resAlerts.ok) {
-        const alerts: KitchenAlert[] = (await resAlerts.json()) || [];
+      if (alerts) {
         const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
         const alertKey = `kitchen-alerts-${currentUser.id || "unknown"}`;
         const dismissed: number[] = JSON.parse(localStorage.getItem(`${alertKey}-dismissed`) || "[]");
@@ -335,74 +300,48 @@ function PedidosContent() {
           }
         }
       }
-      setTodayDailyMenu(dmHoy);
 
-      // Detección de alertas en vivo (pedidos listos en cocina y platos/entradas agotados)
-      const readyIdSet = new Set<number>(freshReady.map((o) => Number(o.id)));
-      const availDishSet = new Set<number>(freshMenu.filter((m) => m.is_available).map((m) => m.id));
-      const freshEntradas = normalizarEntradas(dmHoy);
-      const availEntradaSet = new Set<string>(
-        freshEntradas.filter((e) => e.disponible).map((e) => e.nombre)
-      );
-
-      if (!isFirstPollRef.current) {
-        const nuevosListos = freshReady.filter((o) => !knownReadyIdsRef.current.has(Number(o.id)));
-        if (nuevosListos.length > 0) {
-          const primero = nuevosListos[0];
-          const msg =
-            nuevosListos.length === 1
-              ? `¡${etiquetaMesa(primero.table_number, primero.customer_name)} listo para servir! (Orden #${String(primero.id).padStart(4, "0")})`
-              : `¡${nuevosListos.length} pedidos listos en cocina para servir!`;
-          setReadyAlertBanner(msg);
-          setTimeout(() => setReadyAlertBanner((prev) => (prev === msg ? null : prev)), 5000);
+      if (nuevosListos.length > 0) {
+        const primero = nuevosListos[0];
+        const msg =
+          nuevosListos.length === 1
+            ? `¡${etiquetaMesa(primero.table_number, primero.customer_name)} listo para servir! (Orden #${String(primero.id).padStart(4, "0")})`
+            : `¡${nuevosListos.length} pedidos listos en cocina para servir!`;
+        setReadyAlertBanner(msg);
+        setTimeout(() => setReadyAlertBanner((prev) => (prev === msg ? null : prev)), 5000);
+        void triggerStaffAlert({
+          soundEnabled: soundEnabledRef.current,
+          variant: "waiter",
+          vibrationPattern: [280, 100, 280, 100, 420],
+          title: "¡Pedido listo en Cocina!",
+          body: msg,
+          tag: `waiter-ready-${primero.id}`,
+          url: "/pedidos",
+        });
+      } else if (freshMenu) {
+        const recienAgotados = freshMenu.filter((item) => !item.is_available && prevAvailableIdsRef.current.has(item.id));
+        if (recienAgotados.length > 0) {
           void triggerStaffAlert({
             soundEnabled: soundEnabledRef.current,
-            variant: "waiter",
-            vibrationPattern: [280, 100, 280, 100, 420],
-            title: "¡Pedido listo en Cocina!",
-            body: msg,
-            tag: `waiter-ready-${primero.id}`,
+            variant: "warning",
+            vibrationPattern: [160, 80, 160],
+            title: "Aviso de Cocina: Agotado",
+            body: `Se agotó: ${recienAgotados.map((item) => item.name).join(", ")}`,
+            tag: "waiter-stock-alert",
             url: "/pedidos",
           });
-        } else {
-          // Si cocina agotó alguna entrada o plato en el turno, avisar suavemente
-          const recienAgotados: string[] = [];
-          prevAvailableEntradasRef.current.forEach((nom) => {
-            if (freshEntradas.some((e) => e.nombre === nom && !e.disponible)) {
-              recienAgotados.push(nom);
-            }
-          });
-          prevAvailableIdsRef.current.forEach((id) => {
-            const dish = freshMenu.find((m) => m.id === id);
-            if (dish && !dish.is_available && dish.category_id !== 1) {
-              recienAgotados.push(dish.name);
-            }
-          });
-          if (recienAgotados.length > 0) {
-            void triggerStaffAlert({
-              soundEnabled: soundEnabledRef.current,
-              variant: "warning",
-              vibrationPattern: [160, 80, 160],
-              title: "Aviso de Cocina: Agotado",
-              body: `Se agotó: ${recienAgotados.join(", ")}`,
-              tag: "waiter-stock-alert",
-              url: "/pedidos",
-            });
-          }
         }
-      } else {
-        isFirstPollRef.current = false;
       }
 
-      knownReadyIdsRef.current = readyIdSet;
-      prevAvailableIdsRef.current = availDishSet;
-      prevAvailableEntradasRef.current = availEntradaSet;
+      if (freshMenu) {
+        prevAvailableIdsRef.current = new Set(freshMenu.filter((item) => item.is_available).map((item) => item.id));
+      }
     } catch (err) {
       console.error("Error al cargar datos:", err);
     } finally {
-      setLoading(false);
+      pollingRef.current = false;
     }
-  };
+  }, []);
 
   const dismissKitchenAlert = (id: number) => {
     const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
@@ -413,34 +352,14 @@ function PedidosContent() {
   };
 
   useEffect(() => {
-    loadData();
+    if (!user) return;
+    const initial = window.setTimeout(loadData, 0);
     const interval = setInterval(loadData, 3000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const entradasHoy: EntradaDetalle[] = useMemo(() => {
-    const dmEntradas = normalizarEntradas(todayDailyMenu);
-    if (dmEntradas.length > 0) return dmEntradas;
-    const cat2 = menuItems.filter((i) => i.category_id === 2);
-    if (cat2.length > 0) {
-      return cat2.map((i) => ({ nombre: i.name, disponible: i.is_available }));
-    }
-    return [
-      { nombre: "Sopa del Día", disponible: true },
-      { nombre: "Papa a la Huancaína", disponible: true },
-    ];
-  }, [todayDailyMenu, menuItems]);
-
-  const entradasAgotadas = useMemo(
-    () => entradasHoy.filter((e) => !e.disponible),
-    [entradasHoy]
-  );
-
-  // Sincroniza la categoría Menú del Día con lo configurado para hoy en /menu-diario
-  const effectiveMenuItems: MenuItem[] = useMemo(
-    () => combinarMenuHoyConCarta(menuItems, todayDailyMenu),
-    [menuItems, todayDailyMenu]
-  );
+    return () => {
+      window.clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [loadData, user]);
 
   const openTableConsumption = async (mesaNum: number) => {
     if (mesaNum <= 0) return;
@@ -469,58 +388,27 @@ function PedidosContent() {
     setViewMode("carta");
   };
 
-  const dishIncludesEntrada = (item: MenuItem): boolean =>
-    item.includes_entrada ?? categoriaIncluyeEntradaPorDefecto(item.category_id);
-
-  const openEntradaModalFor = (item: MenuItem) => {
-    const primeraDisponible =
-      entradasHoy.find((e) => e.disponible)?.nombre || "__SIN_ENTRADA__";
-    setMenuItemForEntrada(item);
-    setEntradaChoice(
-      quickEntrada && (quickEntrada === "__SIN_ENTRADA__" || entradasHoy.some((e) => e.nombre === quickEntrada && e.disponible))
-        ? quickEntrada
-        : primeraDisponible
-    );
+  const openDishOptions = (item: CartaItemBase) => {
+    if (!item.is_available || !tienePrecioCarta(item)) return;
+    setItemForOptions(item);
     setExtraNote("");
     setModalQuantity(1);
   };
 
-  const handleItemClick = (item: MenuItem) => {
-    if (!item.is_available) return;
-    if (dishIncludesEntrada(item)) {
-      // Si el mesero fijó una Entrada Rápida disponible, agrega en 1 toque sin abrir modal
-      const quickDisponible =
-        quickEntrada === "__SIN_ENTRADA__" ||
-        (quickEntrada !== null && entradasHoy.some((e) => e.nombre === quickEntrada && e.disponible));
-
-      if (quickEntrada !== null && quickDisponible) {
-        const nota = quickEntrada === "__SIN_ENTRADA__" ? "Sin entrada" : `Entrada: ${quickEntrada}`;
-        addToCart(item, nota, 1);
-        flashAdded(item.id);
-        return;
-      }
-      openEntradaModalFor(item);
-    } else {
-      addToCart(item, "", 1);
-      flashAdded(item.id);
-    }
+  const handleItemClick = (item: CartaItemBase) => {
+    if (!item.is_available || !tienePrecioCarta(item)) return;
+    addToCart(item);
+    flashAdded(item.id);
   };
 
-  const confirmEntradaModal = () => {
-    if (!menuItemForEntrada) return;
-    const entradaTxt =
-      entradaChoice === "__SIN_ENTRADA__"
-        ? "Sin entrada"
-        : `Entrada: ${entradaChoice}`;
-    const finalNote = extraNote.trim()
-      ? `${entradaTxt} | ${extraNote.trim()}`
-      : entradaTxt;
-    addToCart(menuItemForEntrada, finalNote, modalQuantity);
-    flashAdded(menuItemForEntrada.id);
-    setMenuItemForEntrada(null);
+  const confirmDishOptions = () => {
+    if (!itemForOptions) return;
+    addToCart(itemForOptions, extraNote.trim(), modalQuantity);
+    flashAdded(itemForOptions.id);
+    setItemForOptions(null);
   };
 
-  const addToCart = (item: MenuItem, notes: string = "", qty: number = 1) => {
+  const addToCart = (item: PricedMenuItem, notes: string = "", qty: number = 1) => {
     if (!item.is_available) return;
     setSuccessMsg("");
     const safeQty = Math.max(1, qty);
@@ -621,24 +509,25 @@ function PedidosContent() {
 
   const filteredItems = useMemo(() => {
     const base = searchQuery.trim()
-      ? effectiveMenuItems.filter((item) => {
+      ? menuItems.filter((item) => {
           const catName = categories.find((c) => c.id === item.category_id)?.name || "";
           return coincideBusqueda(`${item.name} ${item.description || ""} ${catName}`, searchQuery);
         })
       : selectedCategory === "all"
-      ? effectiveMenuItems
-      : effectiveMenuItems.filter((i) => i.category_id === selectedCategory);
+      ? menuItems
+      : menuItems.filter((i) => i.category_id === selectedCategory);
     return ordenarPlatosCarta(base);
-  }, [effectiveMenuItems, selectedCategory, searchQuery, categories]);
+  }, [menuItems, selectedCategory, searchQuery, categories]);
 
   const filteredTables = tables.filter((table) => tableFilter === "all" || table.status === tableFilter);
   const salonTables = filteredTables.filter((table) => table.table_number <= 8);
   const terrazaTables = filteredTables.filter((table) => table.table_number >= 9);
 
   const currentTableInfo = tables.find(t => t.table_number === parseInt(tableNumber));
+  const menuUnavailable = menuLoadState === "error" || menuLoadState === "waiting";
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-foreground pb-24 overflow-x-hidden">
+    <div className="panel-motion min-h-screen bg-zinc-950 text-foreground pb-24 overflow-x-hidden">
 
       {/* ===== BANNER FLOTANTE DE NUEVO PEDIDO LISTO EN COCINA ===== */}
       <AnimatePresence>
@@ -650,7 +539,7 @@ function PedidosContent() {
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
             className="fixed top-20 left-1/2 -translate-x-1/2 z-[9998] w-[calc(100vw-2rem)] max-w-lg bg-gradient-to-r from-emerald-500 to-teal-400 text-zinc-950 font-black text-center text-xs sm:text-sm px-5 py-3 rounded-full shadow-[0_0_30px_rgba(16,185,129,0.5)] flex items-center justify-center gap-2.5 border border-white/30"
           >
-            <BellRing className="w-5 h-5 animate-bounce shrink-0" />
+            <BellRing className="w-5 h-5 motion-safe:animate-bounce shrink-0" />
             <span>{readyAlertBanner}</span>
           </motion.div>
         )}
@@ -686,18 +575,18 @@ function PedidosContent() {
         )}
       </AnimatePresence>
       {/* Header Sticky */}
-      <div className="border-b border-white/5 bg-zinc-900/80 backdrop-blur-xl sticky top-0 z-50">
+      <div className="panel-toolbar border-b border-white/5 bg-zinc-900/80 backdrop-blur-xl sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 min-h-16 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex items-center gap-3">
-            <Link href="/" className="flex items-center gap-2 hover:text-amber-400 transition-colors text-sm font-semibold text-zinc-400">
+            <Link href="/" aria-label="Volver al inicio" className={`${toolbarAction} flex items-center gap-2 rounded-md text-sm font-semibold text-zinc-400 hover:text-brand-400`}>
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <div className="h-6 w-px bg-white/10" />
             <Link href="/" className="flex items-center gap-2.5">
               <Logo size={36} showText={false} />
               <div>
-                <span className="font-black text-sm tracking-wider text-white block">SABOR CHUGURANO</span>
-                <span className="text-[10px] text-amber-400 font-bold uppercase tracking-widest block">Terminal de Meseros</span>
+                <span className="font-black text-sm leading-tight text-white block">{RESTAURANT_NAME}</span>
+                <span className="text-[10px] text-brand-400 font-bold uppercase tracking-widest block">Terminal de Meseros</span>
               </div>
             </Link>
           </div>
@@ -708,8 +597,8 @@ function PedidosContent() {
             <motion.button
               type="button"
               onClick={() => setViewMode("plano")}
-              whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
-              className={`relative min-w-0 justify-center flex items-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
+              aria-pressed={viewMode === "plano"}
+              className={`${toolbarAction} relative min-w-0 justify-center flex items-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer ${
                 viewMode === "plano" ? "text-primary-foreground" : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -733,8 +622,8 @@ function PedidosContent() {
                 if (isParaLlevar) setTableNumber("1");
                 setViewMode("carta");
               }}
-              whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
-              className={`relative min-w-0 justify-center flex items-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
+              aria-pressed={viewMode === "carta" && !isParaLlevar}
+              className={`${toolbarAction} relative min-w-0 justify-center flex items-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer ${
                 viewMode === "carta" && !isParaLlevar ? "text-primary-foreground" : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -762,8 +651,8 @@ function PedidosContent() {
                 setTableNumber("0");
                 setViewMode("carta");
               }}
-              whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
-              className={`relative min-w-0 justify-center flex items-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
+              aria-pressed={viewMode === "carta" && isParaLlevar}
+              className={`${toolbarAction} relative min-w-0 justify-center flex items-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer ${
                 viewMode === "carta" && isParaLlevar
                   ? "text-white"
                   : "text-violet-300 hover:text-white bg-violet-500/10 border border-violet-500/25"
@@ -789,12 +678,12 @@ function PedidosContent() {
               <button
                 type="button"
                 onClick={handleEnableWaiterNotifications}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                className={`${toolbarAction} flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
                   notifPerm === "granted"
                     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
                     : notifPerm === "denied"
                     ? "bg-zinc-800 text-zinc-500 border-white/5"
-                    : "bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30 animate-pulse"
+                    : "bg-brand-500/20 text-brand-300 border-brand-500/40 hover:bg-brand-500/30"
                 }`}
                 title={
                   notifPerm === "granted"
@@ -804,7 +693,7 @@ function PedidosContent() {
                     : "Activar notificaciones y vibración en tu celular"
                 }
               >
-                <Bell className="w-4 h-4" />
+                <Bell aria-hidden className="size-4" />
                 <span className="hidden sm:inline">
                   {notifPerm === "granted" ? "Notif. ON" : notifPerm === "denied" ? "Bloqueadas" : "Activar Notif."}
                 </span>
@@ -824,7 +713,9 @@ function PedidosContent() {
                 setSoundEnabled(next);
                 if (next) playDing();
               }}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+              aria-label="Sonido y vibración de los avisos"
+              aria-pressed={soundEnabled}
+              className={`${toolbarAction} flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
                 soundEnabled
                   ? "bg-primary/20 text-primary border-primary/30 hover:bg-primary/30"
                   : "bg-zinc-800 text-zinc-400 border-white/5 hover:text-white"
@@ -838,26 +729,38 @@ function PedidosContent() {
             {soundEnabled && (
               <button
                 type="button"
-                onClick={() => void handleActivateAndTestAudio()}
-                className="px-2.5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-white/10 transition cursor-pointer"
+                onClick={() => {
+                  setAudioTestCount((count) => count + 1);
+                  void handleActivateAndTestAudio();
+                }}
+                className={`${toolbarAction} inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-brand-300 border border-white/10 cursor-pointer`}
                 title="Probar sonido y vibración ahora"
               >
-                Probar 🔔
+                Probar
+                <motion.span
+                  key={audioTestCount}
+                  aria-hidden
+                  className="inline-flex origin-top text-amber-300"
+                  animate={audioTestCount > 0 && shouldReduceMotion === false ? { rotate: [0, -18, 16, -10, 8, 0] } : undefined}
+                  transition={{ duration: 0.45 }}
+                >
+                  <Bell className="size-3.5" />
+                </motion.span>
               </button>
             )}
 
             {user && (
               <div className="flex items-center gap-2 px-3.5 py-2 bg-zinc-800/80 rounded-xl border border-white/5 text-xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
                 <span className="text-zinc-400 hidden md:inline">Mesero:</span>
                 <span className="font-bold text-white max-w-[90px] sm:max-w-none truncate">{user.name}</span>
               </div>
             )}
 
             {user?.role_id === 1 && (
-              <Link 
-                href="/dashboard" 
-                className="text-xs font-bold px-3 py-2 rounded-xl bg-primary/20 text-primary border border-primary/30 hover:bg-primary/30 transition-colors flex items-center gap-1.5"
+              <Link
+                href="/dashboard"
+                className={`${toolbarAction} text-xs font-bold px-3 py-2 rounded-xl bg-primary/20 text-primary border border-primary/30 hover:bg-primary/30 flex items-center gap-1.5`}
                 title="Panel de Administración"
               >
                 <LayoutDashboard className="w-3.5 h-3.5" />
@@ -866,11 +769,12 @@ function PedidosContent() {
             )}
 
             <button
+              type="button"
               onClick={() => {
                 localStorage.removeItem("user");
                 window.location.href = "/login";
               }}
-              className="text-xs px-3 py-2 rounded-xl border border-red-500/20 text-red-400 hover:bg-red-500/10 transition-all active:scale-95 font-semibold flex items-center gap-1.5 cursor-pointer"
+              className={`${toolbarAction} text-xs px-3 py-2 rounded-xl border border-red-500/20 text-red-400 hover:bg-red-500/10 font-semibold flex items-center gap-1.5 cursor-pointer`}
               title="Cerrar sesión"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -887,16 +791,16 @@ function PedidosContent() {
           <button
             type="button"
             onClick={() => void handleActivateAndTestAudio()}
-            className="w-full mb-5 p-3.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center justify-between gap-3 text-left transition cursor-pointer"
+            className="w-full mb-5 p-3.5 rounded-2xl bg-brand-500/15 hover:bg-brand-500/25 border border-brand-500/40 text-brand-200 text-xs font-bold flex items-center justify-between gap-3 text-left transition cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
-              <Volume2 className="w-4 h-4 text-amber-400 shrink-0" />
+              <Volume2 className="w-4 h-4 text-brand-400 shrink-0" />
               <span>
                 <strong>Toca aquí para activar el sonido en tu celular</strong>{" "}
-                <span className="text-amber-300/80 font-normal">(en iPhone asegúrate de quitar el botón lateral de silencio)</span>
+                <span className="text-brand-300/80 font-normal">(en iPhone asegúrate de quitar el botón lateral de silencio)</span>
               </span>
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-zinc-950 font-black text-[11px] shrink-0">
+            <span className="px-2.5 py-1 rounded-lg bg-brand-500 text-zinc-950 font-black text-[11px] shrink-0">
               Activar
             </span>
           </button>
@@ -906,7 +810,7 @@ function PedidosContent() {
         {kitchenAlerts.length > 0 && (
           <section aria-label="Avisos de cocina" className="mb-5 space-y-2">
             {kitchenAlerts.map((alert) => (
-              <div key={alert.id} role="alert" className={`flex items-start justify-between gap-3 p-4 rounded-2xl border ${alert.type === "removed" ? "bg-rose-500/10 border-rose-500/40 text-rose-100" : "bg-amber-500/10 border-amber-500/40 text-amber-100"}`}>
+              <div key={alert.id} role="alert" className={`flex items-start justify-between gap-3 p-4 rounded-2xl border ${alert.type === "removed" ? "bg-rose-500/10 border-rose-500/40 text-rose-100" : "bg-brand-500/10 border-brand-500/40 text-brand-100"}`}>
                 <div className="flex gap-3 items-start"><AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" /><div><strong className="text-sm">{alert.type === "removed" ? "Plato retirado" : "Demora en cocina"}</strong><p className="text-xs mt-1">{kitchenAlertText(alert)}</p></div></div>
                 <button type="button" onClick={() => dismissKitchenAlert(alert.id)} aria-label="Descartar aviso" className="p-1 rounded-lg hover:bg-white/10"><X className="w-4 h-4" /></button>
               </div>
@@ -920,7 +824,7 @@ function PedidosContent() {
             className="mb-8 p-5 rounded-3xl bg-emerald-500/10 border border-emerald-500/30 backdrop-blur-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-[0_0_30px_rgba(16,185,129,0.15)]"
           >
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-emerald-500/20 text-emerald-400 rounded-2xl animate-bounce">
+              <div className="p-3 bg-emerald-500/20 text-emerald-400 rounded-2xl motion-safe:animate-bounce">
                 <BellRing className="w-6 h-6" />
               </div>
               <div>
@@ -1022,7 +926,7 @@ function PedidosContent() {
                 ["Ocupada", "En cocina", tables.filter((table) => table.status === "Ocupada").length, "text-amber-300 border-amber-500/30"],
                 ["Por Cobrar", "Por cobrar", tables.filter((table) => table.status === "Por Cobrar").length, "text-blue-300 border-blue-500/30"],
               ] as const).map(([filter, label, count, color]) => (
-                <button key={filter} type="button" aria-pressed={tableFilter === filter} onClick={() => setTableFilter(filter)} className={`rounded-2xl border bg-zinc-900/80 p-3 text-left transition-colors hover:bg-zinc-800 ${color} ${tableFilter === filter ? "ring-2 ring-amber-400/70" : ""}`}>
+                <button key={filter} type="button" aria-pressed={tableFilter === filter} onClick={() => setTableFilter(filter)} className={`rounded-2xl border bg-zinc-900/80 p-3 text-left transition-colors hover:bg-zinc-800 ${color} ${tableFilter === filter ? "ring-2 ring-brand-400/70" : ""}`}>
                   <span className="block text-2xl font-black">{count}</span><span className="text-xs font-semibold">{label}</span>
                 </button>
               ))}
@@ -1117,7 +1021,7 @@ function PedidosContent() {
                     ) : (
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
                         currentTableInfo?.status === "Libre" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" :
-                        currentTableInfo?.status === "Ocupada" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse" :
+                        currentTableInfo?.status === "Ocupada" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30 motion-safe:animate-pulse" :
                         "bg-blue-500/20 text-blue-400 border border-blue-500/30"
                       }`}>
                         {currentTableInfo?.status || "Libre"}
@@ -1145,7 +1049,7 @@ function PedidosContent() {
                         <button
                           type="button"
                           onClick={() => openTableConsumption(parseInt(tableNumber, 10))}
-                          className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-white/10 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-brand-300 border border-white/10 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" /> Ver lo pedido
                         </button>
@@ -1208,7 +1112,7 @@ function PedidosContent() {
                           : st === "Libre"
                           ? "bg-zinc-900/60 text-zinc-300 border-emerald-500/20 hover:border-emerald-500/50"
                           : st === "Ocupada"
-                          ? "bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                          ? "bg-brand-500/10 text-brand-300 border-brand-500/30 hover:bg-brand-500/20"
                           : "bg-blue-500/10 text-blue-300 border-blue-500/30 hover:bg-blue-500/20"
                       }`}
                       title={`Mesa ${num}: ${st}`}
@@ -1231,17 +1135,6 @@ function PedidosContent() {
             <div className="grid lg:grid-cols-3 gap-6 lg:gap-10">
               {/* Sección Menú */}
               <div className="lg:col-span-2 min-w-0">
-                {/* Aviso rápido de entradas agotadas en cocina */}
-                {entradasAgotadas.length > 0 && (
-                  <div className="mb-4 px-4 py-3 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs flex items-center gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                    <span>
-                      <strong>Entradas agotadas en cocina:</strong>{" "}
-                      {entradasAgotadas.map((e) => e.nombre).join(", ")}
-                    </span>
-                  </div>
-                )}
-
                 {/* Buscador instantáneo + Selector de vista */}
                 <div className="flex flex-col sm:flex-row gap-3 mb-4">
                   <div className="relative flex-1">
@@ -1250,12 +1143,12 @@ function PedidosContent() {
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Buscar plato en toda la carta (ej. lomo, ceviche, costilla, chaufa)..."
-                      className="w-full pl-10 pr-20 py-3 bg-zinc-900/90 border border-white/10 rounded-2xl text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-500 transition-colors"
+                      placeholder="Buscar un plato de la carta"
+                      className="w-full pl-10 pr-20 py-3 bg-zinc-900/90 border border-white/10 rounded-2xl text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-brand-500 transition-colors"
                     />
                     {searchQuery && (
                       <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                        <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                        <span className="text-[10px] font-bold text-brand-400 bg-brand-500/10 px-2 py-0.5 rounded-full">
                           {filteredItems.length}
                         </span>
                         <button
@@ -1305,7 +1198,7 @@ function PedidosContent() {
                       type="button"
                       whileTap={shouldReduceMotion ? undefined : { scale: 0.95 }}
                       onClick={() => {
-                        setSelectedCategory(cat.id as any);
+                        setSelectedCategory(cat.id);
                         setSearchQuery("");
                       }}
                       className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
@@ -1319,82 +1212,51 @@ function PedidosContent() {
                   ))}
                 </div>
 
-                {/* Barra de Entrada Rápida (1 toque) */}
-                <div className="mb-5 p-3 rounded-2xl bg-zinc-900/70 border border-amber-500/20 flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5 mr-1">
-                    <Zap className="w-3.5 h-3.5" /> Entrada rápida:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setQuickEntrada(null)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      quickEntrada === null
-                        ? "bg-amber-500 text-zinc-950 border-amber-400"
-                        : "bg-zinc-950 text-zinc-400 border-white/10 hover:text-white"
-                    }`}
-                  >
-                    Preguntar
-                  </button>
-                  {entradasHoy.map((ent) => {
-                    const active = quickEntrada === ent.nombre && ent.disponible;
-                    return (
-                      <button
-                        key={ent.nombre}
-                        type="button"
-                        disabled={!ent.disponible}
-                        onClick={() => setQuickEntrada(active ? null : ent.nombre)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                          !ent.disponible
-                            ? "bg-rose-950/20 text-rose-400/60 border-rose-500/20 line-through cursor-not-allowed"
-                            : active
-                            ? "bg-emerald-500 text-zinc-950 border-emerald-400 cursor-pointer"
-                            : "bg-zinc-950 text-zinc-300 border-white/10 hover:border-amber-500/40 cursor-pointer"
-                        }`}
-                      >
-                        1 toque: {ent.nombre}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => setQuickEntrada(quickEntrada === "__SIN_ENTRADA__" ? null : "__SIN_ENTRADA__")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      quickEntrada === "__SIN_ENTRADA__"
-                        ? "bg-zinc-200 text-zinc-950 border-white"
-                        : "bg-zinc-950 text-zinc-400 border-white/10 hover:text-white"
-                    }`}
-                  >
-                    Sin entrada
-                  </button>
-                </div>
+                {menuItems.some((item) => item.price === null) && !menuItems.some(tienePrecioCarta) && (
+                  <p className="mb-4 text-sm text-zinc-400">
+                    Los platos podrán agregarse a la comanda cuando el administrador guarde sus precios.
+                  </p>
+                )}
 
-                {loading ? (
+                {menuUnavailable && (
+                  <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
+                    <p>{menuItems.length > 0 ? "La carta no se pudo actualizar. Se muestran los últimos datos disponibles." : "No pudimos cargar la carta. Volveremos a intentarlo en breve."}</p>
+                    {menuLoadState === "error" && (
+                      <button type="button" onClick={() => void loadData()} className="font-bold underline underline-offset-4">
+                        Reintentar
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {menuLoadState === "loading" ? (
                   <div className="flex justify-center py-20">
                     <div className="w-10 h-10 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
                   </div>
-                ) : filteredItems.length === 0 ? (
+                ) : menuUnavailable && menuItems.length === 0 ? null : filteredItems.length === 0 ? (
                   <div className="text-center py-14 bg-zinc-900/50 border border-white/5 rounded-3xl space-y-3">
                     <p className="text-sm text-zinc-400">
-                      No encontramos platos para <strong className="text-white">&ldquo;{searchQuery}&rdquo;</strong>.
+                      {menuItems.length === 0 ? "Aún no hay platos en la carta." : "No encontramos platos con estos filtros."}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery("");
-                        setSelectedCategory("all");
-                      }}
-                      className="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 font-bold text-xs cursor-pointer"
-                    >
-                      Mostrar toda la carta
-                    </button>
+                    {menuItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery("");
+                          setSelectedCategory("all");
+                        }}
+                        className="px-4 py-2 rounded-xl bg-brand-500 text-zinc-950 font-bold text-xs cursor-pointer"
+                      >
+                        Mostrar toda la carta
+                      </button>
+                    )}
                   </div>
                 ) : compactView ? (
                   /* VISTA RÁPIDA COMPACTA */
                   <div className="grid sm:grid-cols-2 gap-2.5">
                     {filteredItems.map((item) => {
-                      const isMenuDia = item.category_id === 1;
-                      const llevaEntrada = dishIncludesEntrada(item);
                       const isAdded = addedItemId === item.id;
+                      const canOrder = item.is_available && tienePrecioCarta(item);
                       return (
                         <div
                           key={item.id}
@@ -1403,52 +1265,43 @@ function PedidosContent() {
                               ? "bg-zinc-950/40 border-red-500/20 opacity-55"
                               : isAdded
                               ? "bg-emerald-500/15 border-emerald-500/50"
-                              : isMenuDia
-                              ? "bg-zinc-900/70 border-amber-500/30 hover:border-amber-400/70"
                               : "bg-zinc-900/70 border-white/10 hover:border-primary/40"
                           }`}
                         >
                           <button
                             type="button"
-                            disabled={!item.is_available}
+                            disabled={!canOrder}
                             onClick={() => handleItemClick(item)}
                             className="flex-1 min-w-0 text-left cursor-pointer disabled:cursor-not-allowed"
                           >
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-sm text-white truncate">{item.name}</span>
-                              {llevaEntrada && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] font-black shrink-0">
-                                  +Ent.
-                                </span>
-                              )}
                             </div>
-                            <div className="text-xs font-black text-amber-400 mt-0.5">
-                              S/ {item.price.toFixed(2)}
+                            <div className="text-xs font-black text-brand-400 mt-0.5">
+                              {mostrarPrecioCarta(item.price)}
                               {!item.is_available && (
                                 <span className="ml-2 text-rose-400 font-bold">• Agotado</span>
                               )}
                             </div>
                           </button>
 
-                          {item.is_available && (
+                          {canOrder && (
                             <div className="flex items-center gap-1 shrink-0">
-                              {llevaEntrada && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEntradaModalFor(item)}
-                                  className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
-                                  title="Elegir entrada, cantidad o nota"
-                                >
-                                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => openDishOptions(item)}
+                                className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition"
+                                title="Elegir cantidad o nota"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleItemClick(item)}
                                 className={`px-3 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1 ${
                                   isAdded
                                     ? "bg-emerald-500 text-black"
-                                    : "bg-amber-500 hover:bg-amber-400 text-zinc-950"
+                                    : "bg-brand-500 hover:bg-brand-400 text-zinc-950"
                                 }`}
                               >
                                 {isAdded ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
@@ -1461,61 +1314,53 @@ function PedidosContent() {
                     })}
                   </div>
                 ) : (
-                  <div className="grid sm:grid-cols-2 gap-5">
+                  <div className="grid gap-5 sm:grid-cols-2 xl:gap-6">
                     {filteredItems.map((item, i) => {
-                      const isMenuDia = item.category_id === 1;
-                      const llevaEntrada = dishIncludesEntrada(item);
-
+                      const canOrder = item.is_available && tienePrecioCarta(item);
+                      const photo = resolveDishImageUrl(item.image_url);
                       return (
-                        <motion.div 
-                          initial={{ opacity: 0, y: 10 }}
+                        <motion.article
+                          initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: Math.min(i, 8) * 0.025 }}
-                          key={item.id} 
-                          className={`min-w-0 bg-zinc-900/60 border rounded-3xl overflow-hidden flex flex-col justify-between transition-all ${
-                            !item.is_available
-                              ? "border-red-500/20 opacity-60 bg-zinc-950/40"
-                              : isMenuDia
-                              ? "border-amber-500/30 hover:border-amber-400/70 shadow-lg shadow-amber-500/5"
-                              : "border-white/5 hover:border-primary/40 shadow-lg shadow-black/40"
+                          transition={{ delay: shouldReduceMotion ? 0 : Math.min(i, 8) * 0.025 }}
+                          key={item.id}
+                          className={`group flex min-w-0 flex-col overflow-hidden rounded-3xl border bg-[#121214] shadow-lg shadow-black/25 transition-colors ${
+                            item.is_available ? "border-amber-500/25 hover:border-amber-500/55" : "border-red-500/25"
                           }`}
                         >
-                          <div className="relative h-32 w-full bg-zinc-950 overflow-hidden">
-                            {item.image_url ? (
+                          <div className="relative h-44 w-full shrink-0 overflow-hidden bg-zinc-900 sm:h-40 xl:h-44">
+                            <UtensilsCrossed aria-hidden className="absolute left-1/2 top-1/2 size-9 -translate-x-1/2 -translate-y-1/2 text-zinc-600" />
+                            {photo && (
                               <img
-                                src={resolveDishImageUrl(item.image_url)}
-                                alt={item.name}
-                                className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+                                key={photo}
+                                src={photo}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                onError={(event) => { event.currentTarget.hidden = true; }}
+                                className="relative h-full w-full object-cover object-center motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.04]"
                               />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-600">
-                                <UtensilsCrossed className="w-8 h-8" />
-                              </div>
                             )}
-
-                            {llevaEntrada && (
-                              <div className={`absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md flex items-center gap-1 ${
-                                isMenuDia
-                                  ? "bg-gradient-to-r from-amber-500 to-amber-600 text-black"
-                                  : "bg-zinc-950/85 text-amber-300 border border-amber-500/40 backdrop-blur-md"
-                              }`}>
-                                <Star className={`w-3 h-3 ${isMenuDia ? "fill-black" : "fill-amber-400"}`} />
-                                <span>Inc. Entrada</span>
-                              </div>
-                            )}
-
-                            <div className="absolute top-3 right-3 bg-zinc-950/80 backdrop-blur-md px-3 py-1 rounded-full text-xs font-black text-amber-400 border border-amber-500/30">
-                              S/ {item.price.toFixed(2)}
+                            <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-linear-to-b from-black/45 to-transparent" />
+                            <div className="absolute inset-x-3 top-3 flex flex-wrap items-center gap-1.5 sm:inset-x-4 sm:top-4">
+                              {item.includes_entrada && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-zinc-950">
+                                  <Star aria-hidden className="size-3 fill-current" /> Inc. entrada
+                                </span>
+                              )}
+                              <span className="ml-auto whitespace-nowrap rounded-full border border-amber-500/35 bg-zinc-950/90 px-3 py-1.5 text-xs font-bold tabular-nums text-amber-300">
+                                {mostrarPrecioCarta(item.price)}
+                              </span>
                             </div>
                           </div>
 
-                          <div className="p-4 sm:p-5 flex flex-col justify-between flex-1 gap-3 min-w-0">
+                          <div className="flex min-w-0 flex-1 flex-col justify-between gap-4 p-4 sm:p-5 xl:p-6">
                             <div className="min-w-0">
-                              <h3 className="font-bold text-base leading-tight text-white mb-1 break-words">{item.name}</h3>
-                              <p className="text-xs text-muted-foreground line-clamp-2 break-words">{item.description}</p>
+                              <h3 className="break-words font-display text-2xl leading-tight text-zinc-50">{item.name}</h3>
+                              {item.description && <p className="mt-1.5 line-clamp-2 break-words text-sm leading-relaxed text-zinc-400">{item.description}</p>}
                             </div>
 
-                            {item.is_available ? (
+                            {canOrder && (
                               <div className="flex items-center gap-2">
                                 <motion.button
                                   type="button"
@@ -1525,9 +1370,7 @@ function PedidosContent() {
                                   className={`flex-1 py-2.5 rounded-xl border transition-all font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm ${
                                     addedItemId === item.id
                                       ? "bg-emerald-500 text-black border-emerald-400 shadow-emerald-500/30"
-                                      : isMenuDia
-                                      ? "bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500 hover:text-black"
-                                      : "border-white/10 hover:bg-primary hover:text-primary-foreground hover:border-primary text-zinc-200"
+                                      : "border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-400 hover:bg-amber-400 hover:text-zinc-950"
                                   }`}
                                 >
                                   <AnimatePresence mode="wait" initial={false}>
@@ -1551,37 +1394,29 @@ function PedidosContent() {
                                         className="flex items-center gap-1.5"
                                       >
                                         <Plus className="w-3.5 h-3.5" />
-                                        <span>
-                                          {llevaEntrada
-                                            ? quickEntrada
-                                              ? quickEntrada === "__SIN_ENTRADA__"
-                                                ? "Agregar (Sin entrada)"
-                                                : `1 toque: ${quickEntrada}`
-                                              : "Elegir Entrada & Pedir"
-                                            : "Agregar al Pedido"}
-                                        </span>
+                                        <span>Agregar al pedido</span>
                                       </motion.span>
                                     )}
                                   </AnimatePresence>
                                 </motion.button>
-                                {llevaEntrada && quickEntrada !== null && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openEntradaModalFor(item)}
-                                    className="p-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-white/10 transition cursor-pointer shrink-0"
-                                    title="Elegir otra entrada, cantidad o nota"
-                                  >
-                                    <SlidersHorizontal className="w-4 h-4" />
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openDishOptions(item)}
+                                  className="shrink-0 cursor-pointer rounded-xl border border-white/10 bg-zinc-900 p-2.5 text-zinc-300 transition-colors hover:border-amber-500/40 hover:text-amber-200"
+                                  aria-label={`Cantidad o nota para ${item.name}`}
+                                  title="Elegir cantidad o nota"
+                                >
+                                  <SlidersHorizontal className="w-4 h-4" />
+                                </button>
                               </div>
-                            ) : (
-                              <div className="w-full py-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 font-bold text-xs text-center">
+                            )}
+                            {!item.is_available && (
+                              <div className="w-full rounded-xl border border-red-500/25 bg-red-500/10 py-2.5 text-center text-xs font-bold text-red-300">
                                 Agotado
                               </div>
                             )}
                           </div>
-                        </motion.div>
+                        </motion.article>
                       );
                     })}
 
@@ -1679,8 +1514,8 @@ function PedidosContent() {
                                 <div>
                                   <span className="font-bold text-sm text-white block">{item.name}</span>
                                   {item.notes && (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20 mt-1">
-                                      <Soup className="w-3 h-3 text-amber-400" />
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-300 bg-brand-500/10 px-2 py-0.5 rounded-md border border-brand-500/20 mt-1">
+                                      <Soup className="w-3 h-3 text-brand-400" />
                                       {item.notes}
                                     </span>
                                   )}
@@ -1764,7 +1599,7 @@ function PedidosContent() {
                           whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
                           onClick={submitOrder}
                           disabled={isSubmitting}
-                          className="w-full bg-primary text-primary-foreground font-extrabold py-4 rounded-2xl hover:bg-primary/90 transition-all shadow-[0_0_20px_rgba(204,153,51,0.3)] hover:shadow-[0_0_30px_rgba(204,153,51,0.5)] disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center gap-2"
+                          className="w-full bg-primary text-primary-foreground font-extrabold py-4 rounded-2xl hover:bg-primary/90 transition-all shadow-[0_0_20px_rgba(114,183,88,0.3)] hover:shadow-[0_0_30px_rgba(114,183,88,0.5)] disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center gap-2"
                         >
                           {isSubmitting ? (
                             <div className="w-5 h-5 rounded-full border-2 border-primary-foreground/20 border-t-primary-foreground animate-spin" />
@@ -1783,107 +1618,31 @@ function PedidosContent() {
 
       </div>
 
-      {/* MODAL DE SELECCIÓN DE ENTRADA INCLUIDA (MENÚ DEL DÍA Y A LA CARTA) */}
+      {/* CANTIDAD E INDICACIONES DEL PLATO */}
       <AnimatePresence>
-        {menuItemForEntrada && (
+        {itemForOptions && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-zinc-900 border border-amber-500/40 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl p-6"
+              className="bg-zinc-900 border border-brand-500/40 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl p-6"
             >
               <div className="flex justify-between items-start mb-4">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/20">
-                    {menuItemForEntrada.category_id === 1 ? "Menú del Día" : "Plato a la Carta"} • S/ {menuItemForEntrada.price.toFixed(2)}
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-brand-400 bg-brand-500/10 px-2.5 py-1 rounded-full border border-brand-500/20">
+                    Plato a la carta • S/ {itemForOptions.price.toFixed(2)}
                   </span>
-                  <h3 className="text-xl font-black text-white mt-2">{menuItemForEntrada.name}</h3>
+                  <h3 className="text-xl font-black text-white mt-2">{itemForOptions.name}</h3>
                 </div>
                 <motion.button
                   type="button"
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.9 }}
-                  onClick={() => setMenuItemForEntrada(null)} 
+                  onClick={() => setItemForOptions(null)}
                   className="h-11 w-11 -m-2 flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"
                   aria-label="Cerrar"
                 >
                   <X className="w-5 h-5" />
-                </motion.button>
-              </div>
-
-              <p className="text-xs text-zinc-300 mb-4">
-                Elige la <strong className="text-amber-400">entrada incluida</strong> que desea el comensal:
-              </p>
-
-              <div className="space-y-2.5 mb-5 max-h-[42vh] overflow-y-auto pr-1 custom-scrollbar">
-                {entradasHoy.map((ent, idx) => {
-                  const selected = entradaChoice === ent.nombre;
-                  return (
-                    <motion.button
-                      key={`${ent.nombre}-${idx}`}
-                      type="button"
-                      disabled={!ent.disponible}
-                      whileTap={!ent.disponible || shouldReduceMotion ? undefined : { scale: 0.98 }}
-                      onClick={() => setEntradaChoice(ent.nombre)}
-                      className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all ${
-                        !ent.disponible
-                          ? "bg-rose-950/20 border-rose-500/30 text-rose-300/70 opacity-60 cursor-not-allowed"
-                          : selected
-                          ? "bg-amber-500/20 border-amber-500 text-white shadow-md shadow-amber-500/20 cursor-pointer"
-                          : "bg-zinc-950 border-white/10 text-zinc-400 hover:text-white cursor-pointer"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="text-2xl shrink-0">{idx === 0 ? "🍲" : "🥗"}</span>
-                        <div className="min-w-0">
-                          <div className={`font-bold text-sm truncate ${!ent.disponible ? "line-through text-rose-300" : "text-white"}`}>
-                            {ent.nombre}
-                          </div>
-                          <div className="text-[10px] text-zinc-400">
-                            {ent.disponible ? "Entrada incluida con el plato" : "Marcada como agotada por cocina"}
-                          </div>
-                        </div>
-                      </div>
-                      {!ent.disponible ? (
-                        <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-black shrink-0">
-                          AGOTADA
-                        </span>
-                      ) : selected ? (
-                        <motion.div
-                          initial={shouldReduceMotion ? false : { scale: 0 }}
-                          animate={{ scale: 1 }}
-                          transition={{ type: "spring", stiffness: 500, damping: 22 }}
-                          className="w-5 h-5 rounded-full bg-amber-500 text-black flex items-center justify-center shrink-0"
-                        >
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </motion.div>
-                      ) : null}
-                    </motion.button>
-                  );
-                })}
-
-                <motion.button
-                  type="button"
-                  whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-                  onClick={() => setEntradaChoice("__SIN_ENTRADA__")}
-                  className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all cursor-pointer ${
-                    entradaChoice === "__SIN_ENTRADA__"
-                      ? "bg-zinc-800 border-amber-500/60 text-white"
-                      : "bg-zinc-950/60 border-white/10 text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="text-xl">🍽️</span>
-                    <div>
-                      <div className="font-bold text-xs text-white">Sin entrada / Solo plato</div>
-                      <div className="text-[10px] text-zinc-400">El cliente prefiere pasar directo al plato de fondo</div>
-                    </div>
-                  </div>
-                  {entradaChoice === "__SIN_ENTRADA__" && (
-                    <div className="w-5 h-5 rounded-full bg-amber-500 text-black flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </div>
-                  )}
                 </motion.button>
               </div>
 
@@ -1898,7 +1657,7 @@ function PedidosContent() {
                   >
                     <Minus className="w-4 h-4" />
                   </button>
-                  <span className="w-8 text-center font-black text-sm text-amber-400">{modalQuantity}</span>
+                  <span className="w-8 text-center font-black text-sm text-brand-400">{modalQuantity}</span>
                   <button
                     type="button"
                     onClick={() => setModalQuantity((q) => q + 1)}
@@ -1935,7 +1694,7 @@ function PedidosContent() {
                         }}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                           activo
-                            ? "bg-amber-500/25 border-amber-500 text-amber-300"
+                            ? "bg-brand-500/25 border-brand-500 text-brand-300"
                             : "bg-zinc-950 border-white/10 text-zinc-400 hover:text-white"
                         }`}
                       >
@@ -1949,7 +1708,7 @@ function PedidosContent() {
                   value={extraNote}
                   onChange={(e) => setExtraNote(e.target.value)}
                   placeholder="Otra indicación (ej. presa pierna, término medio...)"
-                  className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
+                  className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-brand-500"
                 />
               </div>
 
@@ -1957,7 +1716,7 @@ function PedidosContent() {
                 <motion.button
                   type="button"
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
-                  onClick={() => setMenuItemForEntrada(null)}
+                  onClick={() => setItemForOptions(null)}
                   className="flex-1 py-3 bg-zinc-800 text-zinc-300 font-bold rounded-xl text-xs hover:bg-zinc-700 transition-colors"
                 >
                   Cancelar
@@ -1965,10 +1724,10 @@ function PedidosContent() {
                 <motion.button
                   type="button"
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
-                  onClick={confirmEntradaModal}
-                  className="flex-1 py-3 bg-gradient-to-r from-amber-500 to-amber-600 text-black font-extrabold rounded-xl text-xs transition-all shadow-md shadow-amber-500/20 cursor-pointer"
+                  onClick={confirmDishOptions}
+                  className="flex-1 py-3 bg-gradient-to-r from-brand-500 to-brand-600 text-black font-extrabold rounded-xl text-xs transition-all shadow-md shadow-brand-500/20 cursor-pointer"
                 >
-                  Agregar {modalQuantity > 1 ? `(${modalQuantity}) ` : ""}• S/ {(menuItemForEntrada.price * modalQuantity).toFixed(2)}
+                  Agregar {modalQuantity > 1 ? `(${modalQuantity}) ` : ""}• S/ {(itemForOptions.price * modalQuantity).toFixed(2)}
                 </motion.button>
               </div>
             </motion.div>
@@ -1979,13 +1738,13 @@ function PedidosContent() {
       {/* Barra flotante inferior en móvil para ir rápido a la comanda */}
       {viewMode === "carta" && cart.length > 0 && (
         <div className="fixed bottom-3 left-3 right-3 z-40 lg:hidden">
-          <div className="bg-zinc-900/95 border border-amber-500/40 backdrop-blur-xl rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-3">
+          <div className="bg-zinc-900/95 border border-brand-500/40 backdrop-blur-xl rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => comandaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
               className="text-left min-w-0 flex-1"
             >
-              <div className="text-[11px] font-bold text-amber-400">
+              <div className="text-[11px] font-bold text-brand-400">
                 {etiquetaMesa(parseInt(tableNumber, 10) || 0, takeawayCustomer)} • {totalUnits} {totalUnits === 1 ? "plato" : "platos"}
               </div>
               <div className="text-base font-black text-white">S/ {total.toFixed(2)}</div>
@@ -1993,7 +1752,7 @@ function PedidosContent() {
             <button
               type="button"
               onClick={() => comandaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="px-4 py-2.5 rounded-xl bg-amber-500 text-zinc-950 font-black text-xs shrink-0"
+              className="px-4 py-2.5 rounded-xl bg-brand-500 text-zinc-950 font-black text-xs shrink-0"
             >
               Ver Comanda ↓
             </button>
@@ -2018,7 +1777,7 @@ function PedidosContent() {
                   <p className="text-xs text-zinc-400">
                     {tableConsumption.orders_count}{" "}
                     {tableConsumption.orders_count === 1 ? "comanda abierta" : "comandas abiertas"} • Total:{" "}
-                    <strong className="text-amber-400">S/ {tableConsumption.total_amount.toFixed(2)}</strong>
+                    <strong className="text-brand-400">S/ {tableConsumption.total_amount.toFixed(2)}</strong>
                   </p>
                 </div>
                 <button
@@ -2044,11 +1803,11 @@ function PedidosContent() {
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             ord.status === "Servido" || ord.status === "Completado"
                               ? "bg-blue-500/20 text-blue-300"
-                              : "bg-amber-500/20 text-amber-300"
+                              : "bg-brand-500/20 text-brand-300"
                           }`}>
                             {ord.status}
                           </span>
-                          <span className="text-xs font-black text-amber-400">S/ {ord.total_amount.toFixed(2)}</span>
+                          <span className="text-xs font-black text-brand-400">S/ {ord.total_amount.toFixed(2)}</span>
                         </div>
                       </div>
                       <div className="space-y-1.5">
@@ -2056,7 +1815,7 @@ function PedidosContent() {
                           <div key={idx} className="flex justify-between items-start text-xs">
                             <div className="min-w-0 pr-2">
                               <span className="font-bold text-zinc-200">{it.quantity}x {it.name}</span>
-                              {it.notes && <div className="text-[10px] text-amber-300/90">↳ {it.notes}</div>}
+                              {it.notes && <div className="text-[10px] text-brand-300/90">↳ {it.notes}</div>}
                             </div>
                             <span className="font-bold text-zinc-300 shrink-0">S/ {it.subtotal.toFixed(2)}</span>
                           </div>
@@ -2082,7 +1841,7 @@ function PedidosContent() {
                     setTableConsumption(null);
                     selectMesaAndGoToMenu(m);
                   }}
-                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black cursor-pointer"
+                  className="flex-1 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-400 text-zinc-950 text-xs font-black cursor-pointer"
                 >
                   + Agregar más platos
                 </button>
@@ -2139,7 +1898,7 @@ function TableCardBig({
 
           <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
             isLibre ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" :
-            isOcupada ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse" :
+            isOcupada ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 motion-safe:animate-pulse" :
             "bg-blue-500/20 text-blue-300 border border-blue-500/30"
           }`}>
             {tbl.status}
@@ -2195,7 +1954,7 @@ function TableCardBig({
                 type="button"
                 whileTap={shouldReduceMotion ? undefined : { scale: 0.96 }}
                 onClick={onSelect}
-                className="flex-1 py-2.5 bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-black font-bold rounded-xl text-xs border border-amber-500/30 transition-colors flex items-center justify-center gap-1"
+                className="flex-1 py-2.5 bg-brand-500/15 hover:bg-brand-500 text-brand-300 hover:text-black font-bold rounded-xl text-xs border border-brand-500/30 transition-colors flex items-center justify-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" /> Extra
               </motion.button>
@@ -2231,7 +1990,7 @@ function TableCardBig({
               type="button"
               whileTap={shouldReduceMotion ? undefined : { scale: 0.96 }}
               onClick={onSelect}
-              className="flex-1 py-3.5 bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-black font-extrabold rounded-2xl text-xs transition-all flex items-center justify-center gap-2 border border-amber-500/30"
+              className="flex-1 py-3.5 bg-brand-500/20 hover:bg-brand-500 text-brand-300 hover:text-black font-extrabold rounded-2xl text-xs transition-all flex items-center justify-center gap-2 border border-brand-500/30"
             >
               <Plus className="w-4 h-4" /> Agregar platos
             </motion.button>

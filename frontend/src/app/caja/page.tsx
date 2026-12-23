@@ -1,9 +1,10 @@
 "use client";
 
+import { RESTAURANT_NAME } from "@/lib/branding";
 import { apiFetch } from "@/lib/api";
 import { etiquetaMesa } from "@/lib/menuDiario";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   CreditCard, 
@@ -15,16 +16,20 @@ import {
   RotateCcw, 
   Printer, 
   X,
-  TrendingUp,
   CircleCheck,
   LogOut,
   Search,
   Loader2,
-  Plus
+  Plus,
+  ArrowLeft
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Logo from "@/components/Logo";
-import { DetalleVenta, Venta, crearCliente, obtenerVentas, registrarVenta } from "@/lib/facturacion";
+import CashShiftPanel from "@/components/CashShiftPanel";
+import { useCashShifts } from "@/lib/cashShifts";
+import { useStaffUser } from "@/lib/useStaffUser";
+import { COMPROBANTES, DetalleVenta, type TipoComprobante, Venta, crearCliente, obtenerVentas, registrarVenta } from "@/lib/facturacion";
 import { consultarDNI, consultarRUC } from "@/lib/reniecRuc";
 
 
@@ -59,7 +64,6 @@ type Payment = {
   created_at: string;
 };
 
-type ComprobanteTipo = "simple" | "boleta" | "factura";
 type PaymentMethod = "Efectivo" | "Tarjeta" | "Yape" | "Plin";
 type PagoSplit = { method: PaymentMethod; amount: string };
 
@@ -70,7 +74,7 @@ type TicketCajaData = {
   cashGiven?: number;
   change?: number;
   date: string;
-  tipo: ComprobanteTipo;
+  tipo: TipoComprobante;
   clienteNombre: string;
   clienteDocumento: string;
   clienteDireccion?: string;
@@ -81,34 +85,28 @@ type TicketCajaData = {
 };
 
 function BoletaTicket({ data }: { data: TicketCajaData }) {
-  const titulo =
-    data.tipo === "factura"
-      ? "FACTURA ELECTRÓNICA"
-      : data.tipo === "boleta"
-        ? "BOLETA DE VENTA ELECTRÓNICA"
-        : "BOLETA DE VENTA SIMPLE";
+  const titulo = COMPROBANTES[data.tipo].nombre;
 
   return (
     <div className="bg-white text-zinc-900 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl p-6 font-mono text-xs flex flex-col gap-4 print:rounded-none print:shadow-none print:p-0 print:w-[72mm]">
       <div className="text-center border-b pb-4 border-dashed border-zinc-400">
-        <div className="w-16 h-16 mx-auto mb-2 rounded-full overflow-hidden border border-zinc-300 print:w-12 print:h-12">
-          <img src="/images/logo.png" alt="Sabor Chugurano" className="w-full h-full object-cover" />
+        <div className="w-20 h-20 mx-auto mb-2 print:w-16 print:h-16">
+          <img src="/images/logo.png" alt="" className="w-full h-full object-contain" />
         </div>
-        <h2 className="font-black text-lg uppercase tracking-wider">SABOR CHUGURANO</h2>
-        <p className="text-[10px] text-zinc-600">R.U.C. 20601234567</p>
-        <p className="text-[10px] text-zinc-600">Tradición &amp; Sabor Peruano • Menú y Carta</p>
+        <h2 className="font-black text-lg">{RESTAURANT_NAME}</h2>
+        <p className="text-[10px] text-zinc-600">Servicio a la carta</p>
         <div className="mt-2 font-bold text-xs uppercase bg-zinc-100 py-1 rounded">
           {titulo}
         </div>
         <p className="text-[10px] text-zinc-500 mt-1">
-          {data.serie}-{data.numero} | {etiquetaMesa(data.order.table_number, data.order.customer_name)}
+          {data.numero && `${data.serie}-${data.numero} · `}{etiquetaMesa(data.order.table_number, data.order.customer_name)}
         </p>
         <p className="text-[10px] text-zinc-500">{data.date}</p>
       </div>
 
       <div className="text-[10px] space-y-0.5 border-b pb-3 border-dashed border-zinc-400">
         <div>CLIENTE: {data.clienteNombre}</div>
-        <div>{data.tipo === "factura" ? "RUC" : "DNI"}: {data.clienteDocumento}</div>
+        {data.clienteDocumento && <div>{data.tipo === "factura" ? "RUC" : "DNI"}: {data.clienteDocumento}</div>}
         {data.clienteDireccion && <div>DIR: {data.clienteDireccion}</div>}
         {data.clienteTelefono && <div>TEL: {data.clienteTelefono}</div>}
         {(data.tipo === "boleta" || data.tipo === "factura") ? (
@@ -184,13 +182,16 @@ function BoletaTicket({ data }: { data: TicketCajaData }) {
 
       <div className="text-center text-[10px] text-zinc-500 border-t pt-3 border-dashed border-zinc-400">
         <p className="font-bold">¡Gracias por su preferencia!</p>
-        <p>Sabor Chugurano • www.saborchugurano.pe</p>
+        <p>{RESTAURANT_NAME}</p>
       </div>
     </div>
   );
 }
 
 export default function CajaPage() {
+  const cashShifts = useCashShifts();
+  const activeShift = cashShifts.data?.active;
+  const [paymentShiftId, setPaymentShiftId] = useState<number | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -204,7 +205,7 @@ export default function CajaPage() {
   const [completedPaymentTicket, setCompletedPaymentTicket] = useState<TicketCajaData | null>(null);
 
   // Datos del comprobante a emitir al cobrar
-  const [comprobanteTipo, setComprobanteTipo] = useState<ComprobanteTipo>("simple");
+  const [comprobanteTipo, setComprobanteTipo] = useState<TipoComprobante>("simple");
   const [docNumero, setDocNumero] = useState("");
   const [nombreCliente, setNombreCliente] = useState("");
   const [direccionCliente, setDireccionCliente] = useState("");
@@ -212,8 +213,17 @@ export default function CajaPage() {
   const [consultandoDoc, setConsultandoDoc] = useState(false);
   const [errorDoc, setErrorDoc] = useState<string | null>(null);
 
-  const [user, setUser] = useState<any>(null);
+  const user = useStaffUser([1, 3]);
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<"pendientes" | "historial">("pendientes");
+
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      router.back();
+    } else {
+      router.push(user?.role_id === 1 ? "/dashboard" : "/");
+    }
+  };
 
   // Totales del pago (simple o híbrido)
   const totalOrden = selectedOrder?.total_amount || 0;
@@ -252,28 +262,7 @@ export default function CajaPage() {
     setPagos((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev));
   };
 
-  useEffect(() => {
-    const stored = localStorage.getItem("user");
-    if (!stored) {
-      window.location.href = "/login";
-      return;
-    }
-    const parsed = JSON.parse(stored);
-    setUser(parsed);
-    // Restricciones de Rol: Solo Cajeros (3) y Administradores (1) acceden a Caja & Facturación
-    if (parsed.role_id !== 3 && parsed.role_id !== 1) {
-      if (parsed.role_id === 2) {
-        window.location.href = "/pedidos";
-      } else if (parsed.role_id === 4) {
-        window.location.href = "/cocina";
-      } else {
-        window.location.href = "/login";
-      }
-      return;
-    }
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const [resOrders, resPayments] = await Promise.all([
         apiFetch("/orders"),
@@ -293,15 +282,21 @@ export default function CajaPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 4000); // Actualiza cada 4 segundos
-    return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    const initial = window.setTimeout(fetchData, 0);
+    const interval = setInterval(fetchData, 4000); // Actualiza cada 4 segundos
+    return () => {
+      window.clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [fetchData, user]);
+
   const openPaymentModal = async (order: Order) => {
+    if (!activeShift) return;
+    setPaymentShiftId(activeShift.id);
     setOrderDetailsLoading(true);
     setSelectedOrder(order);
     setCashGiven(order.total_amount.toString());
@@ -388,6 +383,10 @@ export default function CajaPage() {
       alert("Error: sesión no iniciada. Por favor recarga la página.");
       return;
     }
+    if (!paymentShiftId || paymentShiftId !== activeShift?.id) {
+      alert("La caja cambió de turno. Vuelve a seleccionar la cuenta.");
+      return;
+    }
 
     const esFactura = comprobanteTipo === "factura";
     const doc = docNumero.trim();
@@ -396,11 +395,11 @@ export default function CajaPage() {
         alert(esFactura ? "Ingresa la razón social del cliente" : "Ingresa el nombre del cliente");
         return;
       }
-      if (esFactura && doc.length !== 11) {
+      if (esFactura && !/^\d{11}$/.test(doc)) {
         alert("El RUC debe tener 11 dígitos");
         return;
       }
-      if (!esFactura && doc.length !== 8) {
+      if (!esFactura && !/^\d{8}$/.test(doc)) {
         alert("El DNI debe tener 8 dígitos");
         return;
       }
@@ -410,7 +409,7 @@ export default function CajaPage() {
       alert("Ingresa al menos un monto de pago");
       return;
     }
-    if (Math.abs(totalPagado - totalOrden) > 0.01) {
+    if (Math.round(totalPagado * 100) !== Math.round(totalOrden * 100)) {
       alert(
         `Los montos deben sumar S/ ${totalOrden.toFixed(2)}. ` +
         (falta > 0.009 ? `Falta S/ ${falta.toFixed(2)}` : `Excede S/ ${excede.toFixed(2)}`)
@@ -424,10 +423,6 @@ export default function CajaPage() {
 
     setIsProcessing(true);
 
-    // Usar el estado `user` que ya está en memoria (cargado desde localStorage al inicio)
-    // Evita el bug donde re-parsear localStorage devolvía undefined y caía al id=1 (Admin)
-    const cashierId = Number(user.id);
-
     try {
       const res = await apiFetch("/payments", {
         method: "POST",
@@ -438,7 +433,7 @@ export default function CajaPage() {
             selectedOrder.order_ids && selectedOrder.order_ids.length > 0
               ? selectedOrder.order_ids
               : [Number(selectedOrder.id)],
-          cashier_id: cashierId,
+          cash_shift_id: paymentShiftId,
           payment_method: metodosResumen,
           amount: totalPagado,
           payments: pagosValidos.map((p) => ({ method: p.method, amount: p.amount })),
@@ -446,6 +441,8 @@ export default function CajaPage() {
       });
 
       if (res.ok) {
+        const { payment_id: paymentId } = await res.json();
+        void cashShifts.refresh();
         const given = efectivoAplicado > 0 ? parsedCash : totalPagado;
         const change = efectivoAplicado > 0 ? Math.max(0, parsedCash - efectivoAplicado) : 0;
 
@@ -453,17 +450,18 @@ export default function CajaPage() {
         const subtotal = Number((total / 1.18).toFixed(2));
         const igv = Number((total - subtotal).toFixed(2));
         const clienteNombreFinal = comprobanteTipo === "simple" ? "CLIENTES VARIOS" : nombreCliente.trim();
-        const clienteDocumentoFinal = comprobanteTipo === "simple" ? "00000000" : doc;
+        const clienteDocumentoFinal = comprobanteTipo === "simple" ? "" : doc;
         const direccionFinal = comprobanteTipo === "simple" ? "" : direccionCliente.trim();
         const telefonoFinal = comprobanteTipo === "simple" ? "" : telefonoCliente.trim();
         const metodoPagoVenta: Venta["metodo_pago"] =
           pagosValidos.length === 1 ? pagosValidos[0].method : ("Mixto" as Venta["metodo_pago"]);
-        const serie = esFactura ? "F001" : "B001";
-        let numero = "000000";
+        const serie = COMPROBANTES[comprobanteTipo].serie;
+        let numero = "";
 
         try {
-          const ventas = await obtenerVentas();
-          numero = String(ventas.length + 46).padStart(6, "0");
+          const propuesto = comprobanteTipo === "simple"
+            ? ""
+            : String((await obtenerVentas()).length + 46).padStart(6, "0");
 
           const itemsVenta: DetalleVenta[] = (selectedOrder.items || []).map((it) => ({
             producto_id: 0,
@@ -484,9 +482,9 @@ export default function CajaPage() {
 
           const venta: Venta = {
             id: 0,
-            tipo: esFactura ? "factura" : "boleta",
+            tipo: comprobanteTipo,
             serie,
-            numero,
+            numero: propuesto,
             cliente_id: 0,
             cliente_nombre: clienteNombreFinal,
             cliente_documento: clienteDocumentoFinal,
@@ -499,7 +497,8 @@ export default function CajaPage() {
             fecha: new Date().toISOString().slice(0, 10),
             estado: "Emitida",
           };
-          await registrarVenta(venta);
+          const guardada = await registrarVenta(venta, { paymentId });
+          numero = guardada.numero;
 
           if (comprobanteTipo !== "simple" && clienteDocumentoFinal) {
             try {
@@ -516,7 +515,7 @@ export default function CajaPage() {
           }
         } catch (err) {
           console.error(err);
-          alert("El pago se registró, pero no se pudo emitir el comprobante. Puedes emitirlo desde Facturación.");
+          alert("El pago quedó registrado. Hubo un error al guardar el comprobante asociado.");
         }
 
         setCompletedPaymentTicket({
@@ -541,6 +540,7 @@ export default function CajaPage() {
       } else {
         const errJson = await res.json().catch(() => ({}));
         alert(errJson.error || "Error al procesar el pago");
+        void cashShifts.refresh();
       }
     } catch (err) {
       console.error(err);
@@ -594,11 +594,6 @@ export default function CajaPage() {
   const inProgressOrders = groupedPending.filter(
     (o) => o.status !== "Completado" && o.status !== "Servido"
   );
-  const totalRecaudadoHoy = payments.reduce((acc, p) => acc + p.amount, 0);
-
-  const efectivoTotal = payments.filter(p => p.payment_method === "Efectivo").reduce((a, b) => a + b.amount, 0);
-  const tarjetaTotal = payments.filter(p => p.payment_method === "Tarjeta").reduce((a, b) => a + b.amount, 0);
-  const digitalTotal = payments.filter(p => p.payment_method === "Yape" || p.payment_method === "Plin").reduce((a, b) => a + b.amount, 0);
 
   const renderOrderCard = (order: Order, isReady: boolean) => (
     <motion.div
@@ -625,7 +620,7 @@ export default function CajaPage() {
           </div>
           <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
             isReady
-              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse"
+              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 motion-safe:animate-pulse"
               : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
           }`}>
             {isReady ? (order.status === "Servido" ? "Servida • Cobrar" : "Cuenta Lista") : order.status}
@@ -640,7 +635,8 @@ export default function CajaPage() {
 
       <button
         onClick={() => openPaymentModal(order)}
-        className="w-full py-4 rounded-xl font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(204,153,51,0.25)] hover:scale-[1.01]"
+        disabled={!activeShift || Boolean(cashShifts.error)}
+        className="w-full py-4 rounded-xl font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-all flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(114,183,88,0.25)] disabled:opacity-50"
       >
         <Receipt className="w-5 h-5" />
         Cobrar Cuenta
@@ -649,11 +645,21 @@ export default function CajaPage() {
   );
 
   return (
-    <div className="min-h-screen bg-zinc-950 print:bg-white text-foreground pb-20">
+    <div className="panel-motion min-h-screen bg-zinc-950 print:bg-white text-foreground pb-20">
       {/* Top Navbar */}
-      <div className="print:hidden bg-zinc-900/80 border-b border-white/5 sticky top-0 z-40 backdrop-blur-xl">
+      <div className="panel-toolbar print:hidden bg-zinc-900/80 border-b border-white/5 sticky top-0 z-40 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 min-h-16 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="Retroceder"
+              title="Retroceder"
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-white/5 transition-colors text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Volver</span>
+            </button>
             <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
               <Logo size={40} showText={false} />
             </Link>
@@ -665,7 +671,7 @@ export default function CajaPage() {
                   Punto de Venta
                 </span>
               </h1>
-              <p className="text-xs text-amber-400 font-medium hidden sm:block">Sabor Chugurano • Cobro de mesas y emisión de tickets</p>
+              <p className="text-xs text-brand-400 font-medium hidden sm:block">{RESTAURANT_NAME} · Cobro de mesas y emisión de tickets</p>
             </div>
           </div>
 
@@ -673,14 +679,14 @@ export default function CajaPage() {
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             {user && (
               <div className="flex items-center gap-2 px-3 sm:px-3.5 py-2 bg-zinc-800/80 rounded-xl border border-white/5 text-xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 motion-safe:animate-pulse" />
                 <span className="text-zinc-400 hidden md:inline">Caja:</span>
                 <span className="font-bold text-white max-w-[70px] sm:max-w-none truncate">{user.name}</span>
               </div>
             )}
 
             <button
-              onClick={fetchData}
+              onClick={() => { void fetchData(); void cashShifts.refresh(); }}
               className="flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-750 text-xs font-semibold rounded-xl border border-white/5 text-zinc-300 transition-colors"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-primary' : ''}`} />
@@ -712,52 +718,7 @@ export default function CajaPage() {
       </div>
 
       <div className="print:hidden max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
-        {/* Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
-          <div className="bg-zinc-900/50 border border-white/5 rounded-2xl p-5 relative overflow-hidden">
-            <div className="flex justify-between items-start mb-3">
-              <span className="text-xs font-bold uppercase text-zinc-400">Total en Caja Hoy</span>
-              <div className="p-2 bg-emerald-500/10 rounded-lg text-emerald-400">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-3xl font-black text-white">S/ {totalRecaudadoHoy.toFixed(2)}</div>
-            <div className="text-xs text-zinc-500 mt-2">{payments.length} transacciones registradas</div>
-          </div>
-
-          <div className="bg-zinc-900/50 border border-white/5 rounded-2xl p-5 relative overflow-hidden">
-            <div className="flex justify-between items-start mb-3">
-              <span className="text-xs font-bold uppercase text-zinc-400">Efectivo</span>
-              <div className="p-2 bg-primary/10 rounded-lg text-primary">
-                <DollarSign className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-3xl font-black text-primary">S/ {efectivoTotal.toFixed(2)}</div>
-            <div className="text-xs text-zinc-500 mt-2">Billetes y monedas físicas</div>
-          </div>
-
-          <div className="bg-zinc-900/50 border border-white/5 rounded-2xl p-5 relative overflow-hidden">
-            <div className="flex justify-between items-start mb-3">
-              <span className="text-xs font-bold uppercase text-zinc-400">Tarjetas</span>
-              <div className="p-2 bg-blue-500/10 rounded-lg text-blue-400">
-                <CreditCard className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-3xl font-black text-blue-400">S/ {tarjetaTotal.toFixed(2)}</div>
-            <div className="text-xs text-zinc-500 mt-2">POS Visa / Mastercard</div>
-          </div>
-
-          <div className="bg-zinc-900/50 border border-white/5 rounded-2xl p-5 relative overflow-hidden">
-            <div className="flex justify-between items-start mb-3">
-              <span className="text-xs font-bold uppercase text-zinc-400">Yape / Plin</span>
-              <div className="p-2 bg-purple-500/10 rounded-lg text-purple-400">
-                <Smartphone className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-3xl font-black text-purple-400">S/ {digitalTotal.toFixed(2)}</div>
-            <div className="text-xs text-zinc-500 mt-2">Billeteras electrónicas</div>
-          </div>
-        </div>
+        <CashShiftPanel state={cashShifts} />
 
         {/* Tab buttons */}
         <div className="flex gap-2 sm:gap-3 mb-6 border-b border-white/10 pb-4 overflow-x-auto custom-scrollbar">
@@ -922,7 +883,7 @@ export default function CajaPage() {
                         <div key={idx} className="p-3.5 flex justify-between items-center text-sm">
                           <div>
                             <span className="font-bold text-white">{item.quantity}x {item.name}</span>
-                            {item.notes && <p className="text-xs text-amber-400/80 italic">"{item.notes}"</p>}
+                            {item.notes && <p className="text-xs text-brand-400/80 italic">&quot;{item.notes}&quot;</p>}
                           </div>
                           <span className="font-bold text-primary">S/ {item.subtotal.toFixed(2)}</span>
                         </div>
@@ -940,7 +901,7 @@ export default function CajaPage() {
                     <button
                       type="button"
                       onClick={agregarPago}
-                      className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
+                      className="text-xs font-bold text-brand-400 hover:text-brand-300 flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" /> Agregar método
                     </button>
@@ -1010,7 +971,7 @@ export default function CajaPage() {
                         key={op.id}
                         type="button"
                         onClick={() => {
-                          setComprobanteTipo(op.id as ComprobanteTipo);
+                          setComprobanteTipo(op.id as TipoComprobante);
                           setErrorDoc(null);
                         }}
                         className={`p-2 sm:p-3 rounded-2xl border text-[11px] sm:text-xs font-bold transition-all ${comprobanteTipo === op.id
@@ -1047,7 +1008,7 @@ export default function CajaPage() {
                             type="button"
                             onClick={handleConsultarDocumento}
                             disabled={consultandoDoc}
-                            className="shrink-0 px-3 rounded-xl bg-zinc-800 border border-white/10 text-amber-400 text-xs font-bold hover:bg-zinc-700 disabled:opacity-50 flex items-center gap-1.5"
+                            className="shrink-0 px-3 rounded-xl bg-zinc-800 border border-white/10 text-brand-400 text-xs font-bold hover:bg-zinc-700 disabled:opacity-50 flex items-center gap-1.5"
                             title={comprobanteTipo === "factura" ? "Consultar SUNAT" : "Consultar RENIEC"}
                           >
                             {consultandoDoc ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
@@ -1169,7 +1130,9 @@ export default function CajaPage() {
                   type="button"
                   disabled={
                     isProcessing ||
-                    Math.abs(totalPagado - selectedOrder.total_amount) > 0.01 ||
+                    paymentShiftId !== activeShift?.id ||
+                    Boolean(cashShifts.error) ||
+                    Math.round(totalPagado * 100) !== Math.round(selectedOrder.total_amount * 100) ||
                     (efectivoAplicado > 0 && parsedCash < efectivoAplicado)
                   }
                   onClick={handleProcessPayment}

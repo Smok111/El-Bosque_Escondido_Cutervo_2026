@@ -3,7 +3,7 @@ package middleware
 import (
 	"strings"
 
-	"casita-nortena/auth"
+	"bosque-escondido/auth"
 	"github.com/gofiber/fiber/v2"
 )
 

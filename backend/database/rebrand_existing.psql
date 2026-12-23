@@ -1,0 +1,51 @@
+-- Ejecutar con psql después de inicializar schema_postgres.sql en una base existente.
+-- Pasar los valores de esa instalación con -v previous_staff_domain=..., -v previous_counter_address=...,
+-- -v previous_demo_company=..., -v previous_breakfast_name=... y -v previous_logo_path=....
+\set ON_ERROR_STOP on
+
+BEGIN;
+
+CREATE TEMP TABLE staff_rebrand ON COMMIT DROP AS
+SELECT id, role_id,
+       username || '@' || lower(:'previous_staff_domain') AS previous_email,
+       username || '@bosqueescondido.example' AS new_email
+FROM (VALUES (1, 1, 'admin'), (2, 2, 'mesero'), (3, 3, 'cajero'), (4, 4, 'cocina'))
+     AS staff(id, role_id, username);
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM staff_rebrand AS r
+        JOIN users AS previous ON previous.id = r.id AND previous.role_id = r.role_id
+            AND lower(previous.email) = r.previous_email
+        JOIN users AS current ON current.id <> previous.id AND lower(current.email) = r.new_email
+    ) THEN
+        RAISE EXCEPTION 'Un correo nuevo ya pertenece a otra cuenta. Revisa los usuarios antes de migrar.';
+    END IF;
+END $$;
+
+UPDATE users AS u
+SET email = r.new_email
+FROM staff_rebrand AS r
+WHERE u.id = r.id AND u.role_id = r.role_id AND lower(u.email) = r.previous_email;
+
+UPDATE clientes
+SET direccion = NULL
+WHERE id = 1 AND dni = '00000000' AND direccion = :'previous_counter_address';
+
+UPDATE clientes
+SET nombre = 'Cliente de demostración'
+WHERE id = 3 AND ruc = '20601234567' AND nombre = :'previous_demo_company';
+
+UPDATE menu_items
+SET name = 'Desayuno Americano', archived_at = COALESCE(archived_at, CURRENT_TIMESTAMP), is_available = FALSE
+WHERE category_id = 9 AND name = :'previous_breakfast_name';
+
+UPDATE categories AS c
+SET archived_at = CURRENT_TIMESTAMP
+WHERE c.id = 9 AND c.name = 'Desayunos y Sándwiches' AND c.archived_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM menu_items AS m WHERE m.category_id = c.id AND m.archived_at IS NULL);
+
+UPDATE menu_items SET image_url = NULL WHERE image_url = :'previous_logo_path';
+
+COMMIT;

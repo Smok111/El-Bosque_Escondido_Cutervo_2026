@@ -1,9 +1,11 @@
 "use client";
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, getUser } from "@/lib/api";
+import { mostrarPrecioCarta } from "@/lib/menuDiario";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { 
   Users, 
   Settings, 
@@ -11,7 +13,6 @@ import {
   ShoppingCart, 
   DollarSign, 
   Table as TableIcon, 
-  BookOpen, 
   TrendingUp, 
   Plus, 
   Trash2, 
@@ -38,7 +39,7 @@ type Categoria = {
 type MenuItem = {
   id: number;
   name: string;
-  price: number;
+  price: number | null;
   category_id: number;
   is_available: boolean;
 };
@@ -50,6 +51,7 @@ type Mesa = {
 };
 
 export default function AdminPage() {
+  const router = useRouter();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [productos, setProductos] = useState<MenuItem[]>([]);
@@ -58,18 +60,23 @@ export default function AdminPage() {
 
   // Formularios
   const [nuevoUsuario, setNuevoUsuario] = useState({ name: "", email: "", password: "", role_id: 2 });
-  const [nuevoProducto, setNuevoProducto] = useState({ name: "", price: 10.0, category_id: 1, description: "" });
+  const [nuevoProducto, setNuevoProducto] = useState({ name: "", price: "" as number | "", category_id: 0, description: "" });
   const [nuevaCategoria, setNuevaCategoria] = useState({ name: "" });
   const [categoriaEditando, setCategoriaEditando] = useState<{ id: number; name: string } | null>(null);
 
-  const cargarDatos = async () => {
+  const cargarDatos = useCallback(async () => {
     setCargando(true);
     try {
       const [resUsers, resCats, resMenu, resMesas] = await Promise.all([
         apiFetch("/users"), apiFetch("/categories"), apiFetch("/menu"), apiFetch("/tables/status"),
       ]);
       if (resUsers.ok) setUsuarios(await resUsers.json());
-      if (resCats.ok) setCategorias(await resCats.json());
+      if (resCats.ok) {
+        const current: Categoria[] = await resCats.json();
+        setCategorias(current);
+        setNuevoProducto((previous) => current.some((category) => category.id === previous.category_id)
+          ? previous : { ...previous, category_id: current[0]?.id ?? 0 });
+      }
       if (resMenu.ok) setProductos(await resMenu.json());
       if (resMesas.ok) setMesas(await resMesas.json());
     } catch (e) {
@@ -77,16 +84,15 @@ export default function AdminPage() {
     } finally {
       setCargando(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    const stored = localStorage.getItem("user");
-    const account = stored ? JSON.parse(stored) : null;
+    const account = getUser<Usuario>();
     if (account?.role_id !== 1) {
-      window.location.href = "/login";
+      router.replace("/login");
       return;
     }
-    void cargarDatos();
+    const initial = window.setTimeout(cargarDatos, 0);
     const interval = setInterval(async () => {
       if (document.visibilityState !== "visible") return;
       try {
@@ -96,8 +102,11 @@ export default function AdminPage() {
         console.error("No se pudo actualizar el estado de las mesas", err);
       }
     }, 8000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      window.clearTimeout(initial);
+      clearInterval(interval);
+    };
+  }, [cargarDatos, router]);
 
   // Agregar Usuario
   const handleCrearUsuario = async (e: React.FormEvent) => {
@@ -137,23 +146,23 @@ export default function AdminPage() {
   // Agregar Producto
   const handleCrearProducto = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nuevoProducto.name) return;
+    if (!nuevoProducto.name.trim() || !nuevoProducto.price || !nuevoProducto.category_id) return;
 
     try {
       const res = await apiFetch("/menu", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: nuevoProducto.name,
+          name: nuevoProducto.name.trim(),
           price: nuevoProducto.price,
           category_id: nuevoProducto.category_id,
-          description: nuevoProducto.description || "Plato especial de la casa",
-          image_url: "/images/logo_sabor_chugurano.png",
+          description: nuevoProducto.description,
+          image_url: "",
           is_available: true,
         }),
       });
       if (res.ok) {
-        setNuevoProducto({ name: "", price: 10.0, category_id: 1, description: "" });
+        setNuevoProducto({ name: "", price: "" as number | "", category_id: 0, description: "" });
         cargarDatos();
       } else {
         alert("Error al agregar plato");
@@ -164,7 +173,7 @@ export default function AdminPage() {
   };
 
   const handleEliminarProducto = async (id: number) => {
-    if (!confirm("¿Eliminar este plato del menú?")) return;
+    if (!confirm("¿Eliminar este plato de la carta?")) return;
     try {
       const res = await apiFetch(`/menu/${id}`, {
         method: "DELETE",
@@ -228,9 +237,9 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-foreground flex flex-col">
+    <div className="panel-motion min-h-screen bg-zinc-950 text-foreground flex flex-col">
       {/* Header */}
-      <header className="border-b border-zinc-800 bg-zinc-900/80 backdrop-blur sticky top-0 z-40 px-4 lg:px-8 py-3">
+      <header className="panel-toolbar border-b border-zinc-800 bg-zinc-900/80 backdrop-blur sticky top-0 z-40 px-4 lg:px-8 py-3">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Link href="/dashboard" className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 shrink-0">
@@ -239,10 +248,10 @@ export default function AdminPage() {
             <div className="hidden sm:block shrink-0"><Logo size="sm" /></div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <Settings className="w-5 h-5 text-amber-500 shrink-0" />
+                <Settings className="w-5 h-5 text-brand-500 shrink-0" />
                 <span className="min-w-0 truncate">Panel de Administración Central</span>
               </h1>
-              <p className="text-[11px] sm:text-xs text-zinc-400 truncate">Gestión de Personal, Menú, Categorías y Mesas</p>
+              <p className="text-[11px] sm:text-xs text-zinc-400 truncate">Gestión de personal, carta, categorías y mesas</p>
             </div>
           </div>
 
@@ -252,12 +261,12 @@ export default function AdminPage() {
               disabled={cargando}
               className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs flex items-center gap-1.5"
             >
-              <RefreshCw className={`w-4 h-4 ${cargando ? "animate-spin text-amber-400" : ""}`} />
+              <RefreshCw className={`w-4 h-4 ${cargando ? "animate-spin text-brand-400" : ""}`} />
               Sincronizar
             </button>
             <Link
               href="/dashboard"
-              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-bold transition"
+              className="px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-zinc-950 text-xs font-bold transition"
             >
               Ir a Dashboard
             </Link>
@@ -268,11 +277,8 @@ export default function AdminPage() {
       {/* Acceso Rápido a Módulos */}
       <div className="border-b border-zinc-800/80 bg-zinc-900/40">
         <div className="max-w-7xl mx-auto px-4 lg:px-8 py-3 flex flex-wrap gap-2 text-xs">
-          <Link href="/facturacion" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-amber-400 font-semibold flex items-center gap-1.5">
+          <Link href="/facturacion" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-brand-400 font-semibold flex items-center gap-1.5">
             <ReceiptText className="w-3.5 h-3.5" /> Facturación Electrónica
-          </Link>
-          <Link href="/menu-diario" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-amber-400 font-semibold flex items-center gap-1.5">
-            <BookOpen className="w-3.5 h-3.5" /> Menú Diario Configurable
           </Link>
           <Link href="/pedidos" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-300 font-semibold flex items-center gap-1.5">
             <Utensils className="w-3.5 h-3.5" /> Comandas / Meseros
@@ -303,14 +309,14 @@ export default function AdminPage() {
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-amber-500" />
+                <Users className="w-5 h-5 text-brand-500" />
                 <h2 className="text-base font-bold text-white">Usuarios y Personal ({usuarios.length})</h2>
               </div>
             </div>
 
             {/* Formulario nuevo usuario */}
             <form onSubmit={handleCrearUsuario} className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
-              <span className="text-xs font-bold text-amber-400 uppercase">Registrar Personal</span>
+              <span className="text-xs font-bold text-brand-400 uppercase">Registrar Personal</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
@@ -323,7 +329,7 @@ export default function AdminPage() {
                 <input
                   type="email"
                   required
-                  placeholder="correo@saborchugurano.pe"
+                  placeholder="correo@ejemplo.com"
                   value={nuevoUsuario.email}
                   onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, email: e.target.value })}
                   className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-xs"
@@ -342,7 +348,7 @@ export default function AdminPage() {
                 </select>
                 <input type="password" required minLength={6} autoComplete="new-password" placeholder="Contraseña (mínimo 6 caracteres)" value={nuevoUsuario.password} onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, password: e.target.value })} className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-xs" />
               </div>
-              <button type="submit" className="w-full px-3 py-2 bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"><Plus className="w-4 h-4" /> Registrar Usuario</button>
+              <button type="submit" className="w-full px-3 py-2 bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"><Plus className="w-4 h-4" /> Registrar Usuario</button>
             </form>
 
             {/* Lista usuarios */}
@@ -357,7 +363,7 @@ export default function AdminPage() {
                     <div className="text-zinc-400 font-mono text-[11px] truncate">{u.email}</div>
                   </div>
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-500/20 text-brand-400 border border-brand-500/30">
                       {u.role_id === 1 ? "Admin" : u.role_id === 2 ? "Mesero" : u.role_id === 3 ? "Cajero" : "Cocina"}
                     </span>
                     <button
@@ -376,14 +382,14 @@ export default function AdminPage() {
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShoppingCart className="w-5 h-5 text-amber-500" />
+                <ShoppingCart className="w-5 h-5 text-brand-500" />
                 <h2 className="text-base font-bold text-white">Carta de Platos ({productos.length})</h2>
               </div>
             </div>
 
             {/* Formulario nuevo plato */}
             <form onSubmit={handleCrearProducto} className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
-              <span className="text-xs font-bold text-amber-400 uppercase">Crear Plato en la Carta</span>
+              <span className="text-xs font-bold text-brand-400 uppercase">Crear Plato en la Carta</span>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <input
                   type="text"
@@ -395,11 +401,12 @@ export default function AdminPage() {
                 />
                 <input
                   type="number"
-                  step="0.50"
+                  step="0.01"
+                  min="0.01"
                   required
                   placeholder="Precio"
                   value={nuevoProducto.price}
-                  onChange={(e) => setNuevoProducto({ ...nuevoProducto, price: parseFloat(e.target.value) || 0 })}
+                  onChange={(e) => setNuevoProducto({ ...nuevoProducto, price: e.target.value === "" ? "" : Number(e.target.value) })}
                   className="sm:col-span-3 px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-xs"
                 />
                 <select
@@ -414,7 +421,7 @@ export default function AdminPage() {
               </div>
               <button
                 type="submit"
-                className="w-full py-1.5 bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"
+                className="w-full py-1.5 bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"
               >
                 <Plus className="w-4 h-4" /> Agregar a Carta
               </button>
@@ -434,7 +441,7 @@ export default function AdminPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                    <span className="font-bold text-amber-400">S/ {Number(p.price).toFixed(2)}</span>
+                    <span className="font-bold text-brand-400">{mostrarPrecioCarta(p.price)}</span>
                     <button
                       onClick={() => handleEliminarProducto(p.id)}
                       className="text-zinc-500 hover:text-rose-400"
@@ -451,8 +458,8 @@ export default function AdminPage() {
         {/* CATEGORÍAS DEL MENÚ */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
           <div className="flex items-center gap-2">
-            <Grid3X3 className="w-5 h-5 text-amber-500" />
-            <h2 className="text-base font-bold text-white">Categorías del Menú ({categorias.length})</h2>
+            <Grid3X3 className="w-5 h-5 text-brand-500" />
+            <h2 className="text-base font-bold text-white">Categorías de la carta ({categorias.length})</h2>
           </div>
 
           <form onSubmit={handleCrearCategoria} className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 flex flex-col sm:flex-row gap-2">
@@ -465,7 +472,7 @@ export default function AdminPage() {
             />
             <button
               type="submit"
-              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"
+              className="px-3 py-1.5 bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"
             >
               <Plus className="w-4 h-4" /> Agregar Categoría
             </button>
@@ -486,7 +493,7 @@ export default function AdminPage() {
                       if (e.key === "Enter") handleGuardarCategoria();
                       if (e.key === "Escape") setCategoriaEditando(null);
                     }}
-                    className="flex-1 min-w-0 px-2 py-1 bg-zinc-900 border border-amber-500/50 rounded-lg text-white text-xs"
+                    className="flex-1 min-w-0 px-2 py-1 bg-zinc-900 border border-brand-500/50 rounded-lg text-white text-xs"
                   />
                 ) : (
                   <span className="font-semibold text-white truncate">{cat.name}</span>
@@ -498,7 +505,7 @@ export default function AdminPage() {
                         ? handleGuardarCategoria()
                         : setCategoriaEditando({ id: cat.id, name: cat.name })
                     }
-                    className="p-1.5 text-zinc-500 hover:text-amber-400 rounded-lg transition"
+                    className="p-1.5 text-zinc-500 hover:text-brand-400 rounded-lg transition"
                     title={categoriaEditando?.id === cat.id ? "Guardar" : "Renombrar"}
                   >
                     <Pencil className="w-4 h-4" />
@@ -522,7 +529,7 @@ export default function AdminPage() {
         {/* MESAS Y ESTADO */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl">
           <div className="flex items-center gap-2 mb-4">
-            <TableIcon className="w-5 h-5 text-amber-500" />
+            <TableIcon className="w-5 h-5 text-brand-500" />
             <h2 className="text-base font-bold text-white">Estado de las 12 Mesas</h2>
           </div>
 
@@ -534,7 +541,7 @@ export default function AdminPage() {
                   m.status === "Libre"
                     ? "bg-zinc-950 border-emerald-500/30 text-emerald-400"
                     : m.status === "Ocupada"
-                    ? "bg-amber-500/10 border-amber-500/40 text-amber-400"
+                    ? "bg-brand-500/10 border-brand-500/40 text-brand-400"
                     : "bg-blue-500/10 border-blue-500/40 text-blue-400"
                 }`}
               >

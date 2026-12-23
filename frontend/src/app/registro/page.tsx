@@ -1,5 +1,6 @@
 "use client";
 
+import { RESTAURANT_NAME } from "@/lib/branding";
 import { motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Lock, Mail, Phone, User } from "lucide-react";
 import Link from "next/link";
@@ -67,13 +68,14 @@ export default function Registro() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-foreground flex overflow-x-hidden selection:bg-primary/30">
+    <div className="min-h-screen bg-background text-foreground flex overflow-x-hidden selection:bg-primary/30">
       <div className="hidden lg:flex w-1/2 relative bg-zinc-950 items-center justify-center">
         <Image
           fill
-          src="/images/nosotros_restaurant.png"
-          alt="Restaurante"
-          className="object-cover opacity-40 scale-105"
+          src="/images/balcon-cutervo.webp"
+          alt=""
+          sizes="50vw"
+          className="object-cover opacity-80"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/60 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-transparent" />
@@ -88,23 +90,20 @@ export default function Registro() {
               <Logo size={64} />
             </div>
 
-            <h1 className="text-5xl lg:text-6xl font-black leading-tight mb-6">
-              Reserva <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-400 to-amber-600">
-                sin esperas
-              </span>
+            <h1 className="mb-6 font-display text-6xl leading-none text-brand-100 lg:text-7xl">
+              Organiza tu visita
             </h1>
 
             <p className="text-xl text-zinc-300 max-w-md leading-relaxed">
-              Crea tu cuenta en <strong className="text-white">Sabor Chugurano</strong> para reservar tu mesa, revisar tus reservas y cancelarlas cuando lo necesites.
+              Crea tu cuenta en <strong className="text-white">{RESTAURANT_NAME}</strong> para reservar tu mesa, revisar tus reservas y cancelarlas cuando lo necesites.
             </p>
           </motion.div>
         </div>
       </div>
 
       <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-8 relative">
-        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[120px] pointer-events-none animate-pulse" />
-        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-amber-600/10 rounded-full blur-[100px] pointer-events-none" />
+        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
+        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-brand-600/10 rounded-full blur-[100px] pointer-events-none" />
 
         <Link href="/" className="absolute top-8 left-8 lg:left-auto lg:right-12 flex items-center gap-2 text-zinc-400 hover:text-primary transition-colors z-20 group">
           <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
@@ -121,8 +120,8 @@ export default function Registro() {
             <div className="flex justify-center lg:justify-start mb-4 lg:hidden">
               <Logo size={56} />
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold mb-2">Crea tu cuenta</h2>
-            <p className="text-zinc-400">Es gratis y te toma menos de un minuto</p>
+            <h2 className="mb-2 font-display text-5xl leading-none text-brand-100">Crea tu cuenta</h2>
+            <p className="text-zinc-400">Reserva y consulta tus próximas visitas.</p>
           </div>
 
           <form onSubmit={handleRegister} className="flex flex-col gap-5">
@@ -240,7 +239,7 @@ export default function Registro() {
             <button
               type="submit"
               disabled={isLoading}
-              className="mt-3 w-full bg-primary text-primary-foreground font-bold py-4 rounded-2xl hover:bg-primary/90 transition-all hover:scale-[1.02] shadow-[0_0_20px_rgba(204,153,51,0.25)] hover:shadow-[0_0_40px_rgba(204,153,51,0.4)] disabled:opacity-50 disabled:hover:scale-100 flex items-center justify-center gap-2 cursor-pointer"
+              className="visit-action visit-action-primary mt-3 w-full cursor-pointer disabled:cursor-wait disabled:opacity-50"
             >
               {isLoading ? (
                 <div className="w-6 h-6 rounded-full border-2 border-zinc-900/20 border-t-zinc-900 animate-spin" />

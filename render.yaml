@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sabor-chugurano-api
+    name: bosque-escondido-api
     runtime: docker
     plan: free
     region: oregon

@@ -18,10 +18,10 @@ type seededAccount struct {
 // seededAccounts son las cuentas creadas por la semilla inicial. legacyPass
 // permite detectar contraseñas antiguas ya hasheadas en bases existentes.
 var seededAccounts = []seededAccount{
-	{email: "admin@saborchugurano.pe", legacyPass: "admin123"},
-	{email: "mesero@saborchugurano.pe", legacyPass: "mesero123"},
-	{email: "cajero@saborchugurano.pe", legacyPass: "cajero123"},
-	{email: "cocina@saborchugurano.pe", legacyPass: "cocina123"},
+	{email: "admin@bosqueescondido.example", legacyPass: "admin123"},
+	{email: "mesero@bosqueescondido.example", legacyPass: "mesero123"},
+	{email: "cajero@bosqueescondido.example", legacyPass: "cajero123"},
+	{email: "cocina@bosqueescondido.example", legacyPass: "cocina123"},
 }
 
 // RotateSeededPasswords sustituye una sola vez las contraseñas por defecto de

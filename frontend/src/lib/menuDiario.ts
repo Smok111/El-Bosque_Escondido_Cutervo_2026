@@ -1,38 +1,4 @@
-// Lógica de negocio para Menú Diario Configurable en Sabor Chugurano
-// Persistido en el backend (tabla daily_menus) y sincronizado con menu_items
-// para meseros, cocina y vista pública.
-
 import { apiFetch } from "./api";
-
-export type EntradaDetalle = {
-  nombre: string;
-  disponible: boolean;
-};
-
-export type Plato = {
-  id: number;
-  menu_item_id?: number;
-  nombre: string;
-  descripcion?: string;
-  precio: number;
-  categoria: "Segundo" | "Entrada" | "Sopa" | "Postre" | "Bebida";
-  imagen_url?: string;
-  disponible: boolean;
-};
-
-export type MenuDia = {
-  id: number;
-  fecha: string; // YYYY-MM-DD
-  activo: boolean;
-  precio_menu: number; // Por defecto S/ 10.00
-  entradas: string[];
-  entradas_detalle?: EntradaDetalle[];
-  platos: Plato[];
-  notas?: string;
-  created_at?: string;
-};
-
-const ENDPOINT = "/daily-menus";
 
 export function hoyLimaISO(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -43,43 +9,24 @@ export function hoyLimaISO(): string {
   }).format(new Date());
 }
 
-export function sumarDiasISO(fechaISO: string, deltaDias: number): string {
-  const [y, m, d] = fechaISO.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
-  dt.setUTCDate(dt.getUTCDate() + deltaDias);
-  return dt.toISOString().slice(0, 10);
-}
-
-export function normalizarEntradas(menu: MenuDia | null | undefined): EntradaDetalle[] {
-  if (!menu) return [];
-  if (Array.isArray(menu.entradas_detalle) && menu.entradas_detalle.length > 0) {
-    return menu.entradas_detalle.map((e) => ({
-      nombre: e.nombre,
-      disponible: e.disponible !== false,
-    }));
-  }
-  if (Array.isArray(menu.entradas)) {
-    return menu.entradas.map((nombre) => ({ nombre, disponible: true }));
-  }
-  return [];
-}
-
 export type CartaItemBase = {
   id: number;
   name: string;
   description: string;
-  price: number;
+  price: number | null;
   category_id: number;
   image_url?: string;
   is_available: boolean;
   includes_entrada?: boolean;
 };
 
-function limpiarNombreMenu(nombre: string): string {
-  return nombre
-    .toLowerCase()
-    .replace(/\(men[uú]\)/gi, "")
-    .trim();
+export function tienePrecioCarta<T extends { price: number | null }>(plato: T): plato is T & { price: number } {
+  return plato.price !== null && plato.price > 0;
+}
+
+export function mostrarPrecioCarta(precio: number | null): string {
+  if (precio === null) return "Consultar precio";
+  return precio === 0 ? "Cortesía de la casa" : `S/ ${precio.toFixed(2)}`;
 }
 
 export function normalizarTextoBusqueda(texto: string): string {
@@ -109,8 +56,6 @@ export function etiquetaMesa(tableNumber: number, customerName?: string): string
   return `Mesa ${tableNumber}`;
 }
 
-// Combina los platos del día configurados en daily_menus con la carta (menu_items)
-// para que meseros y web pública muestren exactamente el menú de hoy ordenado.
 export function ordenarPlatosCarta<T extends { id: number; name: string; category_id?: number }>(
   items: T[]
 ): T[] {
@@ -127,10 +72,6 @@ export function ordenarPlatosCarta<T extends { id: number; name: string; categor
   });
 }
 
-export function categoriaIncluyeEntradaPorDefecto(categoryId?: number): boolean {
-  return categoryId !== 2 && categoryId !== 7 && categoryId !== 8 && categoryId !== 9;
-}
-
 export function resolveDishImageUrl(url?: string): string {
   const clean = (url || "").trim();
   if (!clean) return "";
@@ -143,30 +84,43 @@ export function resolveDishImageUrl(url?: string): string {
   return clean;
 }
 
-export const GALERIA_PLATOS_CASA: { label: string; url: string }[] = [
-  { label: "Costilla Dorada", url: "/images/costilla_dorada.jpg" },
-  { label: "Pavita Dorada", url: "/images/pavita_dorada.jpg" },
-  { label: "Seco de Pollo", url: "/images/seco_pollo.jpg" },
-  { label: "Pescado Frito", url: "/images/pescado_frito.jpg" },
-  { label: "Sopa del Día", url: "/images/sopa_del_dia.jpg" },
-  { label: "Papa a la Huancaína", url: "/images/papa_huancaina.jpg" },
-  { label: "Ceviche Clásico", url: "/images/ceviche_hero.png" },
-  { label: "Ceviche Mixto", url: "/images/ceviche_mixto.jpg" },
-  { label: "Chicharrón Pescado", url: "/images/chicharron_pescado.jpg" },
-  { label: "Chicharrón Pota", url: "/images/chicharron_pota.jpg" },
-  { label: "Trucha Frita", url: "/images/trucha_frita.jpg" },
-  { label: "Trío Marino", url: "/images/trio_marino.jpg" },
-  { label: "Arroz c/ Mariscos", url: "/images/arroz_mariscos.png" },
-  { label: "Lomo Saltado", url: "/images/lomo_saltado.png" },
-  { label: "Causa Rellena", url: "/images/causa_rellena.png" },
-  { label: "Parihuela", url: "/images/parihuela.png" },
-  { label: "Chicha Morada", url: "/images/chicha_morada.png" },
-  { label: "Gaseosa / Refresco", url: "/images/gaseosa_refresco.jpg" },
-  { label: "Agua Sin Gas", url: "/images/agua_sin_gas.svg" },
-  { label: "Agua Con Gas", url: "/images/agua_con_gas.svg" },
-  { label: "Jugos Naturales", url: "/images/jugos_naturales.svg" },
-  { label: "Alitas de Noche", url: "/images/alitas_noche.svg" },
-  { label: "Sándwiches / Desayuno", url: "/images/sandwich_desayuno.svg" },
+const fotosIniciales = new Set([
+  "agua_con_gas.svg", "agua_sin_gas.svg", "alitas_noche.svg", "arroz_mariscos.png",
+  "causa_rellena.png", "ceviche_hero.png", "ceviche_mixto.jpg", "chicha_morada.png",
+  "chicharron_pescado.jpg", "chicharron_pota.jpg", "costilla_dorada.jpg", "gaseosa_refresco.jpg",
+  "jugos_naturales.svg", "logo.png", "lomo_saltado.png",
+  "papa_huancaina.jpg", "parihuela.png", "pavita_dorada.jpg", "pescado_frito.jpg",
+  "sandwich_desayuno.svg", "seco_pollo.jpg", "sopa_del_dia.jpg", "trio_marino.jpg", "trucha_frita.jpg",
+].map((file) => `/images/${file}`));
+
+export function resolvePublicDishImageUrl(url?: string): string {
+  const src = resolveDishImageUrl(url);
+  const pathname = src.split(/[?#]/, 1)[0];
+  if (fotosIniciales.has(pathname) || pathname === "/logo.png" || pathname.startsWith("/images/carta/")) return "";
+  return /^(?:\/(?!\/)|https?:\/\/|data:image\/(?:jpeg|png|webp|gif|avif);base64,)/i.test(src) ? src : "";
+}
+
+export const GALERIA_PLATOS_CASA = [
+  { label: "Caldo con pollo y fideos", url: "/images/cocina-real/caldos-en-la-terraza.webp" },
+  { label: "Pescado con arroz", url: "/images/cocina-real/pescado-con-arroz.webp" },
+  { label: "Cuy dorado con arroz", url: "/images/cocina-real/cuy-dorado-con-arroz.webp" },
+  { label: "Cuy entero con tamales", url: "/images/cocina-real/cuy-entero-con-envueltos.webp" },
+  { label: "Cerdo dorado", url: "/images/cocina-real/cerdo-dorado.webp" },
+  { label: "Chicharrón con guarnición", url: "/images/cocina-real/chicharron-con-guarnicion.webp" },
+  { label: "Surtido de carnes", url: "/images/cocina-real/surtido-de-carnes.webp" },
+  { label: "Platos para compartir", url: "/images/cocina-real/platos-para-compartir.webp" },
+  { label: "Tamales", url: "/images/cocina-real/envueltos-en-panca.webp" },
+  { label: "Frituras de la casa", url: "/images/cocina-real/frituras-de-la-casa.webp" },
+  { label: "Bocaditos dorados", url: "/images/cocina-real/bocaditos-dorados.webp" },
+  { label: "Buñuelos con miel y quesillo", url: "/images/cocina-real/guarnicion-con-queso.webp" },
+  { label: "Chicha morada", url: "/images/bebidas/chicha-morada.webp" },
+  { label: "Coca-Cola", url: "/images/bebidas/coca-cola.webp" },
+  { label: "Inca Kola", url: "/images/bebidas/inca-kola.webp" },
+  { label: "Pilsen", url: "/images/bebidas/pilsen.webp" },
+  { label: "Fanta", url: "/images/bebidas/fanta.webp" },
+  { label: "Cusqueña Negra", url: "/images/bebidas/cusquena-negra.webp" },
+  { label: "Cusqueña Trigo", url: "/images/bebidas/cusquena-trigo.webp" },
+  { label: "Cachadita de cogollo", url: "/images/bebidas/cachadita-de-cogollo.webp" },
 ];
 
 export async function compressImageFile(
@@ -208,35 +162,6 @@ export async function compressImageFile(
   });
 }
 
-export function combinarMenuHoyConCarta<T extends CartaItemBase>(
-  menuItems: T[],
-  todayDailyMenu: MenuDia | null | undefined
-): T[] {
-  if (!todayDailyMenu) return ordenarPlatosCarta(menuItems);
-  const otros = menuItems.filter((i) => i.category_id !== 1);
-  if (todayDailyMenu.activo === false) return ordenarPlatosCarta(otros);
-
-  const hoyPlatos: T[] = [];
-  for (const p of todayDailyMenu.platos || []) {
-    if (p.categoria && p.categoria !== "Segundo") continue;
-    const match =
-      menuItems.find((m) => m.id === p.menu_item_id) ||
-      menuItems.find(
-        (m) => m.category_id === 1 && limpiarNombreMenu(m.name) === limpiarNombreMenu(p.nombre)
-      );
-    if (!match) continue;
-    hoyPlatos.push({
-      ...match,
-      name: p.nombre || match.name,
-      description: p.descripcion || match.description,
-      price: p.precio || match.price,
-      is_available: p.disponible && match.is_available,
-      includes_entrada: true,
-    });
-  }
-  return ordenarPlatosCarta([...hoyPlatos, ...otros]);
-}
-
 async function errorMessage(res: Response): Promise<string> {
   try {
     const data = await res.json();
@@ -246,110 +171,10 @@ async function errorMessage(res: Response): Promise<string> {
   }
 }
 
-export async function obtenerMenus(): Promise<MenuDia[]> {
-  const res = await apiFetch(ENDPOINT, { cache: "no-store" });
-  if (!res.ok) throw new Error(await errorMessage(res));
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
-}
-
-export async function obtenerMenuHoy(): Promise<MenuDia | null> {
-  const res = await apiFetch(`${ENDPOINT}/today`, { cache: "no-store" });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(await errorMessage(res));
-  return await res.json();
-}
-
-export async function obtenerMenuPorFecha(fecha: string): Promise<MenuDia | null> {
-  const res = await apiFetch(`${ENDPOINT}/${fecha}`, { cache: "no-store" });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(await errorMessage(res));
-  return await res.json();
-}
-
-// Crea o actualiza el menú de una fecha (el backend hace upsert por fecha y sincroniza menu_items).
-export async function guardarMenu(menu: MenuDia): Promise<MenuDia> {
-  const entradasDetalle = normalizarEntradas(menu);
-  const payload: MenuDia = {
-    ...menu,
-    entradas: entradasDetalle.map((e) => e.nombre),
-    entradas_detalle: entradasDetalle,
-  };
-  const res = await apiFetch(ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error(await errorMessage(res));
-  return await res.json();
-}
-
-export async function actualizarStockDiario(payload: {
-  fecha?: string;
-  entrada_nombre?: string;
-  plato_id?: number;
-  disponible: boolean;
-}): Promise<MenuDia> {
-  const res = await apiFetch(`${ENDPOINT}/today/stock`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error(await errorMessage(res));
-  return await res.json();
-}
-
 export async function togglePlatoCarta(
   id: number
 ): Promise<{ id: number; is_available: boolean }> {
   const res = await apiFetch(`/menu/${id}/toggle`, { method: "PATCH" });
   if (!res.ok) throw new Error(await errorMessage(res));
   return await res.json();
-}
-
-export async function eliminarMenu(id: number): Promise<void> {
-  const res = await apiFetch(`${ENDPOINT}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await errorMessage(res));
-}
-
-export function crearMenuBorrador(fecha: string): MenuDia {
-  const entradasDefault: EntradaDetalle[] = [
-    { nombre: "Sopa del Día", disponible: true },
-    { nombre: "Papa a la Huancaína", disponible: true },
-  ];
-  return {
-    id: 0,
-    fecha,
-    activo: true,
-    precio_menu: 10.0,
-    entradas: entradasDefault.map((e) => e.nombre),
-    entradas_detalle: entradasDefault,
-    platos: [
-      { id: 101, menu_item_id: 1, nombre: "Costilla Dorada (Menú)", precio: 10.0, categoria: "Segundo", disponible: true },
-      { id: 102, menu_item_id: 2, nombre: "Pavita (Menú)", precio: 10.0, categoria: "Segundo", disponible: true },
-      { id: 103, menu_item_id: 3, nombre: "Seco a la Norteña de Pollo (Menú)", precio: 10.0, categoria: "Segundo", disponible: true },
-      { id: 104, menu_item_id: 4, nombre: "Pescado Frito (Menú)", precio: 10.0, categoria: "Segundo", disponible: true },
-    ],
-    notas: "Incluye entrada a elección",
-  };
-}
-
-export async function copiarMenu(fechaOrigen: string, fechaDestino: string): Promise<MenuDia | null> {
-  const origen = await obtenerMenuPorFecha(fechaOrigen);
-  if (!origen) return null;
-
-  const entradasDetalle = normalizarEntradas(origen).map((e) => ({
-    ...e,
-    disponible: true,
-  }));
-  const nuevo: MenuDia = {
-    ...origen,
-    id: 0,
-    fecha: fechaDestino,
-    activo: true,
-    entradas: entradasDetalle.map((e) => e.nombre),
-    entradas_detalle: entradasDetalle,
-    platos: origen.platos.map((p) => ({ ...p, disponible: true })),
-  };
-  return await guardarMenu(nuevo);
 }
