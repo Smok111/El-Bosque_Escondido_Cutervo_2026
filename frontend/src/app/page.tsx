@@ -149,7 +149,7 @@ export default function Home() {
           return;
         }
         const data = await res.json().catch(() => ({}));
-        alert(data.error || "Error al registrar la reserva. Por favor verifica tus datos.");
+        alert(data.error || "Error al registrar la reserva. Por favor, verifica tus datos.");
       }
     } catch (err) {
       console.error(err);
@@ -204,7 +204,7 @@ export default function Home() {
                   title="Ver mis reservas"
                 >
                   <CalendarCheck2 className="w-3.5 h-3.5 text-brand-400" />
-                  <span className="hidden sm:inline">Mis Reservas</span>
+                  <span className="hidden sm:inline">Mis reservas</span>
                 </Link>
                 {panelHref && (
                   <Link
@@ -281,7 +281,7 @@ export default function Home() {
                   onClick={() => setMobileMenuOpen(false)}
                   className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-zinc-300 hover:bg-white/5 hover:text-brand-400 transition-colors"
                 >
-                  Mis Reservas
+                  Mis reservas
                 </Link>
                 {panelHref && (
                   <Link
@@ -445,14 +445,14 @@ export default function Home() {
                     <CheckCircle2 className="w-10 h-10" />
                   </div>
 
-                  <h3 className="text-2xl sm:text-3xl font-black text-white mb-2">¡Reserva Confirmada con Éxito!</h3>
+                  <h3 className="text-2xl sm:text-3xl font-black text-white mb-2">¡Reserva confirmada con éxito!</h3>
                   <p className="text-zinc-400 text-sm max-w-md mx-auto mb-8">
-                    Te esperamos en <strong className="text-white">{RESTAURANT_NAME}</strong>. Hemos separado tu mesa para la fecha y hora seleccionada.
+                    Te esperamos en <strong className="text-white">{RESTAURANT_NAME}</strong>. Hemos separado tu mesa para la fecha y la hora seleccionadas.
                   </p>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-zinc-950 p-6 rounded-2xl border border-white/5 text-left mb-8">
                     <div>
-                      <span className="text-[10px] text-zinc-500 uppercase font-bold block">Código Reserva</span>
+                      <span className="text-[10px] text-zinc-500 uppercase font-bold block">Código de reserva</span>
                       <span className="text-base font-black text-brand-400">#RES-{confirmedReservation.id}</span>
                     </div>
                     <div>
@@ -460,12 +460,12 @@ export default function Home() {
                       <span className="text-base font-bold text-white truncate block">{confirmedReservation.name}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-zinc-500 uppercase font-bold block">Fecha &amp; Hora</span>
+                      <span className="text-[10px] text-zinc-500 uppercase font-bold block">Fecha y hora</span>
                       <span className="text-base font-bold text-white">{confirmedReservation.date} • {confirmedReservation.time}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-zinc-500 uppercase font-bold block">Comensales</span>
-                      <span className="text-base font-bold text-emerald-400">{confirmedReservation.guests} Personas</span>
+                      <span className="text-base font-bold text-emerald-400">{confirmedReservation.guests} {confirmedReservation.guests === 1 ? "persona" : "personas"}</span>
                     </div>
                   </div>
 
@@ -474,13 +474,13 @@ export default function Home() {
                       href="/mis-reservas"
                       className="px-8 py-3 bg-primary text-primary-foreground font-black rounded-xl text-xs hover:bg-primary/90 transition-all shadow-md shadow-primary/20 inline-flex items-center gap-2"
                     >
-                      <CalendarCheck2 className="w-4 h-4" /> Ver Mis Reservas
+                      <CalendarCheck2 className="w-4 h-4" /> Ver mis reservas
                     </Link>
                     <button
                       onClick={() => setConfirmedReservation(null)}
                       className="px-8 py-3 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
                     >
-                      Realizar Otra Reserva
+                      Realizar otra reserva
                     </button>
                   </div>
                 </motion.div>
@@ -669,7 +669,7 @@ export default function Home() {
               href="/mis-reservas"
               className="text-zinc-400 hover:text-brand-400 transition-colors flex items-center gap-1 font-semibold"
             >
-              <CalendarCheck2 className="w-3.5 h-3.5" /> Mis Reservas
+              <CalendarCheck2 className="w-3.5 h-3.5" /> Mis reservas
             </Link>
             {!loggedUser && (
               <Link

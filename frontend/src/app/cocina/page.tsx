@@ -333,7 +333,7 @@ export default function Cocina() {
             <div className="h-6 w-px bg-white/10 hidden sm:block" />
             <div>
               <h1 className="font-bold text-base sm:text-xl tracking-wide flex items-center gap-2 flex-wrap">
-                Panel de Cocina
+                Panel de cocina
                 <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                   En vivo
                 </span>
@@ -450,7 +450,7 @@ export default function Cocina() {
               title="Cerrar sesión"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Cerrar Sesión</span>
+              <span className="hidden sm:inline">Cerrar sesión</span>
             </button>
           </div>
         </div>
@@ -610,7 +610,7 @@ export default function Cocina() {
                         onClick={() => updateStatus(order.id, "Preparando")}
                         className="w-full py-4 rounded-xl font-bold flex items-center justify-center gap-2 bg-brand-500/20 hover:bg-brand-500/30 text-brand-300 transition-all border border-brand-500/40 hover:scale-[1.01]"
                       >
-                        <Play className="w-5 h-5 fill-current" /> Empezar a Preparar
+                        <Play className="w-5 h-5 fill-current" /> Empezar a preparar
                       </button>
                     ) : (
                       <button

@@ -666,7 +666,7 @@ export default function CajaPage() {
             <div className="h-6 w-px bg-white/10 hidden sm:block" />
             <div>
               <h1 className="font-bold text-lg sm:text-xl tracking-wide flex items-center gap-2 flex-wrap">
-                Caja &amp; Facturación
+                Caja y facturación
                 <span className="hidden sm:inline-block text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                   Punto de Venta
                 </span>
@@ -711,7 +711,7 @@ export default function CajaPage() {
               title="Cerrar sesión"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Cerrar Sesión</span>
+              <span className="hidden sm:inline">Cerrar sesión</span>
             </button>
           </div>
         </div>
@@ -1138,7 +1138,7 @@ export default function CajaPage() {
                   onClick={handleProcessPayment}
                   className="w-full sm:w-auto px-5 sm:px-7 py-3 bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold rounded-xl transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center gap-2"
                 >
-                  {isProcessing ? "Procesando..." : "Confirmar Pago & Emitir"}
+                  {isProcessing ? "Procesando..." : "Confirmar pago y emitir"}
                 </button>
               </div>
             </motion.div>

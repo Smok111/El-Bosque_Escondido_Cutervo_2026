@@ -305,7 +305,7 @@ function PedidosContent() {
         const primero = nuevosListos[0];
         const msg =
           nuevosListos.length === 1
-            ? `¡${etiquetaMesa(primero.table_number, primero.customer_name)} listo para servir! (Orden #${String(primero.id).padStart(4, "0")})`
+            ? `¡Pedido de ${etiquetaMesa(primero.table_number, primero.customer_name)} listo para servir! (Orden #${String(primero.id).padStart(4, "0")})`
             : `¡${nuevosListos.length} pedidos listos en cocina para servir!`;
         setReadyAlertBanner(msg);
         setTimeout(() => setReadyAlertBanner((prev) => (prev === msg ? null : prev)), 5000);
@@ -559,9 +559,9 @@ function PedidosContent() {
             <CheckCircle2 className="w-5 h-5 shrink-0" />
             <div>
               <div className="font-black text-sm">
-                ¡{etiquetaMesa(servidoToast.mesa)} confirmada!
+                ¡Servicio confirmado para {etiquetaMesa(servidoToast.mesa)}!
               </div>
-              <div className="text-[11px] font-semibold opacity-75">Lista para cobrar en caja 💳</div>
+              <div className="text-[11px] font-semibold opacity-75">Pedido listo para cobrar en caja 💳</div>
             </div>
             {/* Barra de progreso */}
             <motion.div
@@ -837,7 +837,7 @@ function PedidosContent() {
                   </span>
                 </div>
                 <p className="text-xs text-zinc-300 mt-1">
-                  El cocinero terminó la preparación. Por favor recoge y sirve en la mesa correspondiente.
+                  El cocinero terminó la preparación. Por favor, recoge el pedido y sírvelo en la mesa correspondiente.
                 </p>
               </div>
             </div>
@@ -968,7 +968,7 @@ function PedidosContent() {
                   <Sparkles className="w-5 h-5 text-primary" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black text-white">Zona Terraza & Bar Norteño</h2>
+                  <h2 className="text-xl font-black text-white">Zona de terraza y bar norteño</h2>
                   <p className="text-xs text-zinc-400">Mesas 9 a 12 • Ambiente al aire libre</p>
                 </div>
               </div>
@@ -1074,7 +1074,7 @@ function PedidosContent() {
             {/* Selector de Mesas Rápido + Para Llevar */}
             <div className="mb-8">
               <div className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3">
-                Selección Rápida de Mesa o Para Llevar:
+                Selección rápida de mesa o para llevar:
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-[auto_repeat(12,minmax(0,1fr))] gap-2">
                 <motion.button

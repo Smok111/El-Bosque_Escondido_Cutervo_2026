@@ -919,12 +919,12 @@ function DashboardContent() {
             <div>
               <h1 className="text-2xl sm:text-3xl font-black mb-2">
                 {activeTab === 'resumen' && `¡Hola, ${user.name.split(' ')[0]}! 👋`}
-                {activeTab === 'ordenes' && 'Gestión de Órdenes & Comandas'}
-                {activeTab === 'mesas' && 'Mapa Visual de Mesas en Vivo'}
-                {activeTab === 'reservas' && 'Gestión de Reservaciones Web'}
-                {activeTab === 'menu' && 'Gestión de Carta & Platos'}
-                {activeTab === 'personal' && 'Administración de Personal'}
-                {activeTab === 'configuracion' && 'Configuración del Restaurante'}
+                {activeTab === 'ordenes' && 'Gestión de órdenes y comandas'}
+                {activeTab === 'mesas' && 'Mapa de mesas en vivo'}
+                {activeTab === 'reservas' && 'Gestión de reservaciones web'}
+                {activeTab === 'menu' && 'Gestión de carta y platos'}
+                {activeTab === 'personal' && 'Administración de personal'}
+                {activeTab === 'configuracion' && 'Configuración del restaurante'}
               </h1>
               <p className="text-muted-foreground text-sm">
                 {activeTab === 'resumen' && 'Resumen financiero y actividad en vivo del restaurante.'}
@@ -1100,8 +1100,8 @@ function DashboardContent() {
                     <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-4 group-hover:scale-110 transition-transform">
                       <UtensilsCrossed className="w-6 h-6" />
                     </div>
-                    <h3 className="font-bold text-lg mb-1">Módulo Mesero</h3>
-                    <p className="text-zinc-400 text-xs">Tomar pedidos para enviar directo a cocina.</p>
+                    <h3 className="font-bold text-lg mb-1">Módulo del mesero</h3>
+                    <p className="text-zinc-400 text-xs">Tomar pedidos para enviarlos directamente a cocina.</p>
                   </div>
                   <div className="mt-4 text-xs font-bold text-primary flex items-center gap-1">
                     Abrir comanda ➔
@@ -1116,7 +1116,7 @@ function DashboardContent() {
                     <div className="w-12 h-12 rounded-2xl bg-brand-500/10 flex items-center justify-center text-brand-400 mb-4 group-hover:scale-110 transition-transform">
                       <ChefHat className="w-6 h-6" />
                     </div>
-                    <h3 className="font-bold text-lg mb-1">Panel de Cocina</h3>
+                    <h3 className="font-bold text-lg mb-1">Panel de cocina</h3>
                     <p className="text-zinc-400 text-xs">Ver órdenes en preparación con alerta sonora.</p>
                   </div>
                   <div className="mt-4 text-xs font-bold text-brand-400 flex items-center gap-1">
@@ -1132,8 +1132,8 @@ function DashboardContent() {
                     <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-400 mb-4 group-hover:scale-110 transition-transform">
                       <Receipt className="w-6 h-6" />
                     </div>
-                    <h3 className="font-bold text-lg mb-1">Caja & Cobros</h3>
-                    <p className="text-zinc-400 text-xs">Cobrar mesas con Efectivo, Tarjeta o Yape.</p>
+                    <h3 className="font-bold text-lg mb-1">Caja y cobros</h3>
+                    <p className="text-zinc-400 text-xs">Cobrar mesas con efectivo, tarjeta o Yape.</p>
                   </div>
                   <div className="mt-4 text-xs font-bold text-emerald-400 flex items-center gap-1">
                     Ir al punto de venta ➔

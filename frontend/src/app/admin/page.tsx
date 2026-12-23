@@ -249,7 +249,7 @@ export default function AdminPage() {
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
                 <Settings className="w-5 h-5 text-brand-500 shrink-0" />
-                <span className="min-w-0 truncate">Panel de Administración Central</span>
+                <span className="min-w-0 truncate">Panel de administración central</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-zinc-400 truncate">Gestión de personal, carta, categorías y mesas</p>
             </div>
@@ -278,13 +278,13 @@ export default function AdminPage() {
       <div className="border-b border-zinc-800/80 bg-zinc-900/40">
         <div className="max-w-7xl mx-auto px-4 lg:px-8 py-3 flex flex-wrap gap-2 text-xs">
           <Link href="/facturacion" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-brand-400 font-semibold flex items-center gap-1.5">
-            <ReceiptText className="w-3.5 h-3.5" /> Facturación Electrónica
+            <ReceiptText className="w-3.5 h-3.5" /> Facturación electrónica
           </Link>
           <Link href="/pedidos" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-300 font-semibold flex items-center gap-1.5">
             <Utensils className="w-3.5 h-3.5" /> Comandas / Meseros
           </Link>
           <Link href="/caja" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-300 font-semibold flex items-center gap-1.5">
-            <DollarSign className="w-3.5 h-3.5" /> Caja Registradora
+            <DollarSign className="w-3.5 h-3.5" /> Caja registradora
           </Link>
           <Link href="/cocina" className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-300 font-semibold flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5" /> Pantalla Cocina
@@ -310,13 +310,13 @@ export default function AdminPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-brand-500" />
-                <h2 className="text-base font-bold text-white">Usuarios y Personal ({usuarios.length})</h2>
+            <h2 className="text-base font-bold text-white">Usuarios y personal ({usuarios.length})</h2>
               </div>
             </div>
 
             {/* Formulario nuevo usuario */}
             <form onSubmit={handleCrearUsuario} className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-3">
-              <span className="text-xs font-bold text-brand-400 uppercase">Registrar Personal</span>
+              <span className="text-xs font-bold text-brand-400 uppercase">Registrar personal</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
@@ -342,13 +342,13 @@ export default function AdminPage() {
                   className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-xs"
                 >
                   <option value={1}>Administrador</option>
-                  <option value={2}>Mesero de Sala</option>
+                  <option value={2}>Mesero de sala</option>
                   <option value={3}>Cajero</option>
                   <option value={4}>Cocinero / Chef</option>
                 </select>
                 <input type="password" required minLength={6} autoComplete="new-password" placeholder="Contraseña (mínimo 6 caracteres)" value={nuevoUsuario.password} onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, password: e.target.value })} className="px-3 py-1.5 bg-zinc-900 border border-zinc-700 rounded-lg text-white text-xs" />
               </div>
-              <button type="submit" className="w-full px-3 py-2 bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"><Plus className="w-4 h-4" /> Registrar Usuario</button>
+              <button type="submit" className="w-full px-3 py-2 bg-brand-500 hover:bg-brand-600 text-zinc-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"><Plus className="w-4 h-4" /> Registrar usuario</button>
             </form>
 
             {/* Lista usuarios */}

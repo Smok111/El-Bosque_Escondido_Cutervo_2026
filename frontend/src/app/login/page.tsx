@@ -111,7 +111,7 @@ export default function Login() {
 
         <Link href="/" className="absolute top-8 left-8 lg:left-auto lg:right-12 flex items-center gap-2 text-zinc-400 hover:text-primary transition-colors z-20 group">
           <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-          <span className="font-semibold tracking-wide text-sm">Regresar a Inicio</span>
+          <span className="font-semibold tracking-wide text-sm">Regresar al inicio</span>
         </Link>
 
         <motion.div 
@@ -138,7 +138,7 @@ export default function Login() {
             
             <div className="group relative">
               <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2 block group-focus-within:text-primary transition-colors">
-                Correo Electrónico
+                Correo electrónico
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
