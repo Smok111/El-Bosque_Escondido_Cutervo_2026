@@ -9,7 +9,7 @@ import (
 
 func TestRestaurantSessionRoundTrip(t *testing.T) {
 	t.Setenv("JWT_SECRET", "local-test-key-used-only-for-session-tests")
-	const email = "mesero@bosqueescondido.example"
+	const email = "mesero@bosqueescondido.pe"
 	token, err := GenerateToken(2, "Mesero de prueba", email, 2, "Mesero", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +25,7 @@ func TestRestaurantSessionRoundTrip(t *testing.T) {
 
 func TestSessionRequiresConfiguredSecret(t *testing.T) {
 	t.Setenv("JWT_SECRET", "")
-	if _, err := GenerateToken(1, "Administrador", "admin@bosqueescondido.example", 1, "Administrador", time.Hour); err == nil {
+	if _, err := GenerateToken(1, "Administrador", "admin@bosqueescondido.pe", 1, "Administrador", time.Hour); err == nil {
 		t.Fatal("se emitió una sesión sin secreto configurado")
 	}
 	if _, err := ParseToken("invalid"); err == nil {

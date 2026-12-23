@@ -337,14 +337,35 @@ BEGIN
     INSERT INTO categories (name) VALUES ('A la carta') ON CONFLICT DO NOTHING;
 END $$;
 
+-- Actualizar las cuentas iniciales existentes conservando sus contraseñas y relaciones.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM (VALUES (1, 1, 'admin'), (2, 2, 'mesero'), (3, 3, 'cajero'), (4, 4, 'cocina')) AS staff(id, role_id, username)
+        JOIN users AS previous ON previous.id = staff.id AND previous.role_id = staff.role_id
+            AND lower(previous.email) = staff.username || '@bosqueescondido.example'
+        JOIN users AS current ON current.id <> previous.id
+            AND lower(current.email) = staff.username || '@bosqueescondido.pe'
+    ) THEN
+        RAISE EXCEPTION 'Un correo del personal ya pertenece a otra cuenta. Revisa los usuarios antes de actualizar.';
+    END IF;
+
+    UPDATE users AS u
+    SET email = staff.username || '@bosqueescondido.pe'
+    FROM (VALUES (1, 1, 'admin'), (2, 2, 'mesero'), (3, 3, 'cajero'), (4, 4, 'cocina')) AS staff(id, role_id, username)
+    WHERE u.id = staff.id AND u.role_id = staff.role_id
+      AND lower(u.email) = staff.username || '@bosqueescondido.example';
+END $$;
+
 -- Cuentas iniciales del restaurante.
 -- La contraseña inicial es un marcador: el backend genera una contraseña
 -- aleatoria fuerte en el primer arranque y la muestra en los logs de Render.
 INSERT INTO users (id, role_id, name, email, password_hash) VALUES
-(1, 1, 'Administrador General', 'admin@bosqueescondido.example', '__ROTATE_ON_START__'),
-(2, 2, 'Juan Pérez (Mesero)', 'mesero@bosqueescondido.example', '__ROTATE_ON_START__'),
-(3, 3, 'Carlos Morales (Cajero)', 'cajero@bosqueescondido.example', '__ROTATE_ON_START__'),
-(4, 4, 'Doña Rosa (Cocinera Chef)', 'cocina@bosqueescondido.example', '__ROTATE_ON_START__')
+(1, 1, 'Administrador General', 'admin@bosqueescondido.pe', '__ROTATE_ON_START__'),
+(2, 2, 'Juan Pérez (Mesero)', 'mesero@bosqueescondido.pe', '__ROTATE_ON_START__'),
+(3, 3, 'Carlos Morales (Cajero)', 'cajero@bosqueescondido.pe', '__ROTATE_ON_START__'),
+(4, 4, 'Doña Rosa (Cocinera Chef)', 'cocina@bosqueescondido.pe', '__ROTATE_ON_START__')
 ON CONFLICT (id) DO NOTHING;
 
 -- ===================== Sincronizar secuencias =====================

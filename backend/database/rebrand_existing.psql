@@ -8,7 +8,7 @@ BEGIN;
 CREATE TEMP TABLE staff_rebrand ON COMMIT DROP AS
 SELECT id, role_id,
        username || '@' || lower(:'previous_staff_domain') AS previous_email,
-       username || '@bosqueescondido.example' AS new_email
+       username || '@bosqueescondido.pe' AS new_email
 FROM (VALUES (1, 1, 'admin'), (2, 2, 'mesero'), (3, 3, 'cajero'), (4, 4, 'cocina'))
      AS staff(id, role_id, username);
 
