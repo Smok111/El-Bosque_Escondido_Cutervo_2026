@@ -16,6 +16,7 @@ import {
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
   UtensilsCrossed,
   LogOut,
   CheckCircle2,
@@ -730,6 +731,15 @@ function DashboardContent() {
         </nav>
 
         <div className={`border-t border-white/5 ${sidebarCollapsed ? "p-2" : "p-4"}`}>
+          <Link
+            href="/"
+            aria-label="Volver al inicio"
+            title="Volver al inicio"
+            className={`mb-3 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 text-sm font-semibold text-zinc-200 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary ${sidebarCollapsed ? "p-2.5" : "px-4 py-2.5"}`}
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            {!sidebarCollapsed && <span>Volver al inicio</span>}
+          </Link>
           <div className={`bg-zinc-900 rounded-xl border border-white/5 flex items-center ${sidebarCollapsed ? "justify-center p-2" : "p-4 gap-3"}`}>
             <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold shrink-0">
               {user.name.charAt(0)}
@@ -763,6 +773,9 @@ function DashboardContent() {
           >
             <Menu className="w-6 h-6" />
           </button>
+          <Link href="/" aria-label="Volver al inicio" title="Volver al inicio" className="rounded-lg p-2 text-zinc-300 transition-colors hover:bg-white/5 hover:text-primary">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
           <Link href="/" className="flex items-center gap-2">
             <Logo size={30} showText={false} />
             <span className="font-black text-sm leading-tight text-white">{RESTAURANT_NAME}</span>
