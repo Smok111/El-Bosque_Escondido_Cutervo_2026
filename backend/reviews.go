@@ -138,6 +138,15 @@ func getMyReview(c *fiber.Ctx) error {
 	return c.JSON(review)
 }
 
+func deleteMyReview(c *fiber.Ctx) error {
+	_, err := database.DB.Exec("DELETE FROM restaurant_reviews WHERE user_id = $1", middleware.UserID(c))
+	if err != nil {
+		log.Printf("Error al eliminar la reseña del cliente: %v", err)
+		return jsonError(c)
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
 func encodeReviewPhoto(photo string) ([]byte, error) {
 	encoded, ok := strings.CutPrefix(photo, "data:image/jpeg;base64,")
 	if !ok || len(encoded) > base64.StdEncoding.EncodedLen(maxReviewPhotoBytes) {

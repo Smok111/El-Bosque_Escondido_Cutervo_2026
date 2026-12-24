@@ -43,6 +43,7 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const preview = photoEdit ?? savedPhoto;
@@ -142,6 +143,32 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
     }
   }
 
+  async function deleteReview() {
+    if (saving || deleting || preparingPhoto || !window.confirm("¿Quieres eliminar tu reseña y su foto?")) return;
+    setDeleting(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await apiFetch("/reviews/mine", { method: "DELETE" });
+      if (response.status === 401 || response.status === 403) {
+        setStatus("signed-out");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      setDraft({ rating: 0, comment: "" });
+      setSavedPhoto("");
+      setPhotoEdit(undefined);
+      setPhotoError("");
+      setHasReview(false);
+      setMessage("Tu reseña se eliminó.");
+      onSaved();
+    } catch {
+      setError("No se pudo eliminar tu reseña. Inténtalo otra vez.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   if (status === "loading") return <p className="mt-3 text-sm text-muted-foreground" role="status">Cargando tu reseña…</p>;
   if (status === "signed-out") return <ReviewLogin />;
   if (status === "error") {
@@ -160,7 +187,8 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
 
   return (
     <form onSubmit={submit} className="mt-4">
-      <fieldset disabled={saving}>
+      {hasReview && <p className="mb-4 text-sm text-muted-foreground">Puedes corregir tu comentario, cambiar o quitar la foto y pulsar «Actualizar reseña» para guardar.</p>}
+      <fieldset disabled={saving || deleting}>
         <legend className="text-sm font-semibold text-brand-100">Tu calificación</legend>
         <div className="mt-1 flex flex-wrap gap-1">
           {ratings.map((rating) => (
@@ -192,7 +220,7 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
         minLength={10}
         maxLength={500}
         required
-        disabled={saving}
+        disabled={saving || deleting}
         aria-describedby="review-help"
         className="mt-2 block w-full resize-y rounded-xl border border-brand-500/25 bg-[#111b15] p-3 text-base leading-relaxed text-brand-100 placeholder:text-muted-foreground"
       />
@@ -205,7 +233,7 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
             accept={supportedPhotoTypes.join(",")}
             className="peer sr-only"
             onChange={selectPhoto}
-            disabled={preparingPhoto || saving}
+            disabled={preparingPhoto || saving || deleting}
             aria-describedby="review-photo-help"
           />
           <label htmlFor="review-photo" className="visit-action visit-action-secondary cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-300 peer-disabled:opacity-60">
@@ -213,7 +241,7 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
             {preview ? "Cambiar foto" : "Adjuntar foto"}
           </label>
           {preview && (
-            <button type="button" disabled={preparingPhoto || saving} className="visit-action visit-action-secondary disabled:opacity-60" onClick={() => {
+            <button type="button" disabled={preparingPhoto || saving || deleting} className="visit-action visit-action-secondary disabled:opacity-60" onClick={() => {
               setPhotoEdit("");
               setPhotoError("");
               setMessage("");
@@ -232,9 +260,10 @@ function ReviewForm({ onSaved }: { onSaved: () => void }) {
         )}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
-      <button type="submit" disabled={saving || preparingPhoto} className="visit-action visit-action-primary mt-4 disabled:opacity-60">
+      <button type="submit" disabled={saving || deleting || preparingPhoto} className="visit-action visit-action-primary mt-4 disabled:opacity-60">
         {saving ? "Guardando…" : hasReview ? "Actualizar reseña" : "Publicar reseña"}
       </button>
+      {hasReview && <button type="button" onClick={() => void deleteReview()} disabled={saving || deleting || preparingPhoto} className="visit-action visit-action-secondary ml-2 mt-4 disabled:opacity-60">{deleting ? "Eliminando…" : "Eliminar mi reseña"}</button>}
       {message && <p role="status" className="mt-3 text-sm text-brand-200">{message}</p>}
     </form>
   );

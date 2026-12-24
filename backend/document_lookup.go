@@ -59,7 +59,10 @@ func lookupDocument(c *fiber.Ctx) error {
 
 	token := strings.TrimSpace(os.Getenv("RENIEC_RUC_TOKEN"))
 	if token == "" {
-		return c.Status(503).JSON(fiber.Map{"error": "La consulta automática aún no tiene token. Puedes ingresar los datos manualmente."})
+		return c.Status(503).JSON(fiber.Map{"error": "Falta configurar RENIEC_RUC_TOKEN en Render. Puedes ingresar los datos manualmente."})
+	}
+	if strings.ContainsAny(token, " \t\r\n\\") {
+		return c.Status(503).JSON(fiber.Map{"error": "El token de consultas en Render es inválido. Cópialo en una sola línea, sin espacios ni barras invertidas."})
 	}
 	base := "https://api.decolecta.com/v1"
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("RENIEC_RUC_PROVIDER"))) {
