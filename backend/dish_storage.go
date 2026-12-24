@@ -32,6 +32,11 @@ func uploadImage(c *fiber.Ctx) error {
 	if err != nil || project.Scheme != "https" || project.User != nil || project.Port() != "" || project.Path != "" || project.RawQuery != "" || project.Fragment != "" || !strings.HasSuffix(project.Hostname(), ".supabase.co") || secret == "" {
 		return c.Status(503).JSON(fiber.Map{"error": "El almacenamiento de fotos todavía no está configurado."})
 	}
+	if strings.IndexFunc(secret, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.')
+	}) >= 0 {
+		return c.Status(503).JSON(fiber.Map{"error": "La clave de Supabase Storage tiene caracteres inválidos. Cópiala en Render en una sola línea, sin espacios ni barras invertidas."})
+	}
 
 	file, err := c.FormFile("image")
 	if err != nil || file.Size == 0 || file.Size > dishPhotoLimit {

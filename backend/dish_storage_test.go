@@ -84,3 +84,21 @@ func TestDishPhotoRequiresStorageConfiguration(t *testing.T) {
 		t.Fatalf("código inesperado: %d", res.StatusCode)
 	}
 }
+
+func TestDishPhotoRejectsMalformedSecret(t *testing.T) {
+	t.Setenv("SUPABASE_URL", "https://restaurant.supabase.co")
+	app := fiber.New()
+	app.Post("/upload", uploadImage)
+	for _, secret := range []string{"sb_secret_linea\npartida", "sb_secret_con espacio", `sb_secret_con\barra`} {
+		t.Setenv("SUPABASE_SECRET_KEY", secret)
+		res, err := app.Test(httptest.NewRequest(http.MethodPost, "/upload", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 503 || !strings.Contains(string(body), "una sola línea") || strings.Contains(string(body), secret) {
+			t.Fatalf("respuesta inesperada: %d %s", res.StatusCode, body)
+		}
+	}
+}
