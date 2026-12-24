@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"image/jpeg"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -64,10 +65,12 @@ func uploadImage(c *fiber.Ctx) error {
 	req.Header.Set("Cache-Control", "max-age=31536000")
 	res, err := storageHTTPClient.Do(req)
 	if err != nil {
+		log.Printf("Error de conexión con Supabase Storage: %v", err)
 		return c.Status(502).JSON(fiber.Map{"error": "No se pudo conectar con el almacenamiento de fotos."})
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		log.Printf("Supabase Storage rechazó la subida: HTTP %d", res.StatusCode)
 		return c.Status(502).JSON(fiber.Map{"error": "No se pudo guardar la foto. Revisa la configuración del almacenamiento."})
 	}
 	return c.JSON(fiber.Map{"url": projectURL + "/storage/v1/object/public/fotos-platos/" + objectPath})
