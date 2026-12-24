@@ -377,6 +377,7 @@ function DashboardContent() {
   // Acciones de Menú (Item 2)
   const handleSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingDishImg) return;
     try {
       const payload = {
         name: dishForm.name.trim(),
@@ -498,14 +499,28 @@ function DashboardContent() {
 
     setIsUploadingDishImg(true);
     try {
-      const dataUrl = await compressImageFile(file, 720, 0.8);
-      setDishForm(prev => ({ ...prev, image_url: dataUrl }));
+      const url = await uploadDishPhoto(file);
+      setDishForm(prev => ({ ...prev, image_url: url }));
     } catch (err) {
       console.error(err);
-      alert("No se pudo procesar la imagen. Intenta con otra fotografía (JPG, PNG o WebP).");
+      alert(err instanceof Error ? err.message : "No se pudo guardar la fotografía.");
     } finally {
       setIsUploadingDishImg(false);
     }
+  };
+
+  const uploadDishPhoto = async (file: File) => {
+    const dataUrl = await compressImageFile(file, 720, 0.8);
+    const image = await (await fetch(dataUrl)).blob();
+    const form = new FormData();
+    form.append("image", image, "plato.jpg");
+    const response = await apiFetch("/upload", { method: "POST", body: form });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || "No se pudo guardar la fotografía.");
+    }
+    const data = await response.json();
+    return data.url as string;
   };
 
   const toggleDishAvailability = async (id: number, current: boolean) => {
@@ -592,10 +607,10 @@ function DashboardContent() {
     if (!file || !photoPickerDish) return;
     setIsSavingQuickPhoto(true);
     try {
-      const dataUrl = await compressImageFile(file, 720, 0.8);
-      await quickUpdateDishPhoto(photoPickerDish, dataUrl);
-    } catch {
-      alert("No se pudo procesar la foto.");
+      const url = await uploadDishPhoto(file);
+      await quickUpdateDishPhoto(photoPickerDish, url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "No se pudo guardar la fotografía.");
       setIsSavingQuickPhoto(false);
     }
   };
@@ -1679,6 +1694,7 @@ function DashboardContent() {
                         </button>
                         <button
                           type="submit"
+                          disabled={isUploadingDishImg}
                           className="px-6 py-2.5 bg-primary text-primary-foreground rounded-xl font-bold text-xs hover:bg-primary/90 transition-all shadow-md shadow-primary/20 cursor-pointer"
                         >
                           {editingDish ? "Guardar Cambios" : "Agregar a la Carta"}

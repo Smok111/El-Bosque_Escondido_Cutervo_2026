@@ -3,10 +3,8 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -1579,54 +1577,6 @@ func deleteReservation(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": "Error al eliminar reserva"})
 	}
 	return c.JSON(fiber.Map{"message": "Reserva eliminada"})
-}
-
-func uploadImage(c *fiber.Ctx) error {
-	file, err := c.FormFile("image")
-	if err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "No se recibió archivo de imagen: " + err.Error()})
-	}
-
-	ext := filepath.Ext(file.Filename)
-	if ext == "" {
-		ext = ".png"
-	}
-	filename := fmt.Sprintf("%d_dish%s", time.Now().UnixNano(), ext)
-
-	_ = os.MkdirAll("uploads", 0755)
-	backendDest := filepath.Join("uploads", filename)
-	if err := c.SaveFile(file, backendDest); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "Error al guardar imagen: " + err.Error()})
-	}
-
-	// También copiar a frontend/public/uploads si existe
-	frontendUploads := filepath.Join("..", "frontend", "public", "uploads")
-	_ = os.MkdirAll(frontendUploads, 0755)
-	frontendDest := filepath.Join(frontendUploads, filename)
-	_ = copyFile(backendDest, frontendDest)
-
-	return c.JSON(fiber.Map{
-		"message":  "Imagen subida exitosamente",
-		"url":      "/uploads/" + filename,
-		"filename": filename,
-	})
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	_, err = io.Copy(out, in)
-	return err
 }
 
 // ------------------- Categorías -------------------
