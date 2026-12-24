@@ -40,10 +40,22 @@ const (
 )
 
 func getReviews(c *fiber.Ctx) error {
+	return listReviews(c, false)
+}
+
+func getAdminReviews(c *fiber.Ctx) error {
+	return listReviews(c, true)
+}
+
+func listReviews(c *fiber.Ctx, all bool) error {
+	limit := " LIMIT 6"
+	if all {
+		limit = ""
+	}
 	rows, err := database.DB.Query(`
 		SELECT r.id, u.name, r.rating, r.comment, r.photo_jpeg IS NOT NULL, r.updated_at
 		FROM restaurant_reviews r JOIN users u ON u.id = r.user_id
-		ORDER BY r.updated_at DESC, r.id DESC LIMIT 6`)
+		ORDER BY r.updated_at DESC, r.id DESC` + limit)
 	if err != nil {
 		log.Printf("Error al consultar reseñas: %v", err)
 		return jsonError(c)
@@ -67,6 +79,26 @@ func getReviews(c *fiber.Ctx) error {
 		return jsonError(c)
 	}
 	return c.JSON(reviews)
+}
+
+func deleteReview(c *fiber.Ctx) error {
+	id, err := c.ParamsInt("id")
+	if err != nil || id <= 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Identificador de reseña inválido."})
+	}
+	result, err := database.DB.Exec("DELETE FROM restaurant_reviews WHERE id = $1", id)
+	if err != nil {
+		log.Printf("Error al eliminar reseña: %v", err)
+		return jsonError(c)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return jsonError(c)
+	}
+	if count == 0 {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "La reseña ya no existe."})
+	}
+	return c.SendStatus(fiber.StatusNoContent)
 }
 
 func getReviewPhoto(c *fiber.Ctx) error {

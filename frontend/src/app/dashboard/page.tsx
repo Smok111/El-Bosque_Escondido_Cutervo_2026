@@ -68,6 +68,7 @@ import { QRCodeCanvas } from "qrcode.react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import Logo from "@/components/Logo";
+import AdminReviews from "@/components/AdminReviews";
 
 
 
@@ -939,6 +940,7 @@ function DashboardContent() {
                 {activeTab === 'reservas' && 'Gestión de reservaciones web'}
                 {activeTab === 'menu' && 'Gestión de carta y platos'}
                 {activeTab === 'personal' && 'Administración de personal'}
+                {activeTab === 'resenas' && 'Reseñas de clientes'}
                 {activeTab === 'configuracion' && 'Configuración del restaurante'}
               </h1>
               <p className="text-muted-foreground text-sm">
@@ -948,6 +950,7 @@ function DashboardContent() {
                 {activeTab === 'reservas' && 'Gestiona y confirma las mesas reservadas en línea por los clientes.'}
                 {activeTab === 'menu' && 'Crea platos, ajusta precios o márcalos como disponibles/agotados.'}
                 {activeTab === 'personal' && 'Gestiona los accesos y roles del equipo.'}
+                {activeTab === 'resenas' && 'Consulta y administra las reseñas publicadas.'}
                 {activeTab === 'configuracion' && 'Preferencias generales del sistema.'}
               </p>
             </div>
@@ -2204,6 +2207,8 @@ function DashboardContent() {
           )}
 
           {/* TAB 5: PERSONAL */}
+          {activeTab === 'resenas' && <AdminReviews />}
+
           {activeTab === 'personal' && (
             <div className="space-y-6">
               {showAddStaff && (
@@ -2688,6 +2693,10 @@ function DashboardNav({ activeTab, onSelect, pendingReservations, collapsed = fa
 
       <button onClick={() => onSelect("personal")} className={tabClass("personal")} title="Personal">
         <Users className="w-5 h-5 shrink-0" /> {!collapsed && "Personal"}
+      </button>
+
+      <button onClick={() => onSelect("resenas")} className={tabClass("resenas")} title="Reseñas">
+        <MessageSquare className="w-5 h-5 shrink-0" /> {!collapsed && "Reseñas"}
       </button>
 
       <button onClick={() => onSelect("configuracion")} className={tabClass("configuracion")} title="Configuración">

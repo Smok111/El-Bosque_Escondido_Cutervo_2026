@@ -196,6 +196,8 @@ func main() {
 	client := middleware.RequireRoles(middleware.RolCliente)
 	priv.Get("/reviews/mine", client, getMyReview)
 	priv.Put("/reviews/mine", client, saveMyReview)
+	priv.Get("/admin/reviews", admin, getAdminReviews)
+	priv.Delete("/admin/reviews/:id", admin, deleteReview)
 
 	// Iniciar servidor
 	port := os.Getenv("PORT")
