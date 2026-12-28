@@ -320,9 +320,19 @@ export default function FacturacionPage() {
   const igvCalculado = Number((totalCalculado - subtotalCalculado).toFixed(2));
 
   // Totales del pago (simple o híbrido)
-  const pagosValidos = pagos
-    .map((p) => ({ method: p.method, amount: Number(p.amount) || 0 }))
+  const pagosIngresados = pagos
+    .map((p) => ({ method: p.method, amount: Math.max(0, Number(p.amount) || 0) }))
     .filter((p) => p.amount > 0);
+  const otrosPagos = pagosIngresados
+    .filter((p) => p.method !== "Efectivo")
+    .reduce((acc, p) => acc + p.amount, 0);
+  let efectivoPendiente = Math.max(0, totalCalculado - otrosPagos);
+  const pagosValidos = pagosIngresados.map((p) => {
+    if (p.method !== "Efectivo") return p;
+    const amount = Math.min(p.amount, efectivoPendiente);
+    efectivoPendiente = Math.max(0, efectivoPendiente - amount);
+    return { ...p, amount };
+  }).filter((p) => p.amount > 0);
   const totalPagado = pagosValidos.reduce((acc, p) => acc + p.amount, 0);
   const falta = Math.max(0, totalCalculado - totalPagado);
   const excede = Math.max(0, totalPagado - totalCalculado);
@@ -983,10 +993,11 @@ export default function FacturacionPage() {
                           </div>
                         </div>
                         <div className="w-full sm:w-1/2 bg-zinc-900 p-3.5 rounded-xl border border-zinc-800 text-right">
-                          <div className="text-xs text-zinc-400">Vuelto a Entregar</div>
+                          <div className="text-xs text-zinc-400">{parsedCash < efectivoAplicado ? "Falta efectivo" : "Vuelto a Entregar"}</div>
                           <div className={`text-2xl font-black ${parsedCash >= efectivoAplicado ? "text-emerald-400" : "text-red-400"}`}>
-                            S/ {vuelto.toFixed(2)}
+                            S/ {(parsedCash < efectivoAplicado ? efectivoAplicado - parsedCash : vuelto).toFixed(2)}
                           </div>
+                          <div className="mt-1 text-xs text-zinc-400">Aplicado a la venta: S/ {efectivoAplicado.toFixed(2)}</div>
                         </div>
                       </div>
 
